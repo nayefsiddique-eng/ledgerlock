@@ -50,12 +50,18 @@ def create_merchant_app(
         "store": None,
         "fault": MerchantFaultConfig(),
         "worker_task": None,
+        "http_client": None,
     }
 
     def get_store() -> MerchantStore:
         if state["store"] is None:
             state["store"] = MerchantStore(resolved_db, m_id)
         return state["store"]
+
+    def get_client() -> httpx.AsyncClient:
+        if state["http_client"] is None:
+            state["http_client"] = httpx.AsyncClient(timeout=cfg.http_timeout_sec)
+        return state["http_client"]
 
     async def deliver_outbox_item(item: dict[str, Any], client: httpx.AsyncClient) -> str:
         store = get_store()
@@ -126,23 +132,24 @@ def create_merchant_app(
             return "RETRY_SCHEDULED"
 
     async def outbox_worker() -> None:
-        async with httpx.AsyncClient() as client:
-            while True:
-                try:
-                    store = get_store()
-                    if not state["fault"].partition_send:
-                        due = store.get_due_outbox()
-                        for item in due:
-                            await deliver_outbox_item(item, client)
-                except asyncio.CancelledError:
-                    break
-                except Exception:
-                    pass
-                await asyncio.sleep(0.4)
+        client = get_client()
+        while True:
+            try:
+                store = get_store()
+                if not state["fault"].partition_send:
+                    due = store.get_due_outbox()
+                    for item in due:
+                        await deliver_outbox_item(item, client)
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                pass
+            await asyncio.sleep(0.4)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         get_store()
+        get_client()
         if enable_worker:
             state["worker_task"] = asyncio.create_task(outbox_worker())
         yield
@@ -152,6 +159,8 @@ def create_merchant_app(
                 await state["worker_task"]
             except asyncio.CancelledError:
                 pass
+        if state["http_client"]:
+            await state["http_client"].aclose()
         if state["store"]:
             state["store"].close()
 
@@ -218,8 +227,7 @@ def create_merchant_app(
         if is_new and not req.defer_send and not fault.partition_send:
             due = [o for o in store.get_outbox() if o["merchant_req_id"] == proj["merchant_req_id"] and o["status"] == "PENDING"]
             if due:
-                async with httpx.AsyncClient() as client:
-                    await deliver_outbox_item(due[0], client)
+                await deliver_outbox_item(due[0], get_client())
                 proj = store.get_request(proj["merchant_req_id"]) or proj
 
         if proj["status"] == "PENDING":
@@ -247,10 +255,10 @@ def create_merchant_app(
         requeued = store.requeue_dead_letters()
         due = store.get_due_outbox()
         results = []
-        async with httpx.AsyncClient() as client:
-            for item in due:
-                res = await deliver_outbox_item(item, client)
-                results.append({"outbox_id": item["outbox_id"], "result": res})
+        client = get_client()
+        for item in due:
+            res = await deliver_outbox_item(item, client)
+            results.append({"outbox_id": item["outbox_id"], "result": res})
         return {"requeued_dead_letters": requeued, "processed": results}
 
     @app.get("/requests")

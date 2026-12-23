@@ -1,8 +1,8 @@
-"""Distributed End-to-End HTTP Paired Benchmark: Naive Baseline vs LEDGERLOCK.
+"""Distributed End-to-End HTTP Paired Benchmark: Equivalent-Topology Naive Baseline vs LEDGERLOCK.
 
-Spawns real independent uvicorn HTTP processes with physically separate SQLite WAL stores
-for both engines, runs identical seeded workloads and fault schedules over real HTTP,
-and derives every metric strictly from persisted database records and HTTP responses.
+Both engines run over an equivalent 2-hop HTTP topology (Client -> Merchant A/B -> Processor)
+with independent uvicorn processes and SQLite WAL (synchronous=FULL) stores.
+Every metric is derived strictly from successful HTTP responses and persisted database records.
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ class WorkloadOp:
     fault_mode: str  # NONE | LOST_ACK_RETRY | PARTITION_SEND | OVERDRAW | DUPLICATE_RETRY
 
 
-def generate_workload(seed: int, n_ops: int = 100) -> list[WorkloadOp]:
+def generate_workload(seed: int, n_ops: int = 50) -> list[WorkloadOp]:
     rng = random.Random(seed)
     payers = ["acc_alice", "acc_bob", "acc_carol"]
     payees = ["acc_merch_a", "acc_merch_b"]
@@ -150,13 +150,13 @@ def derive_metrics_from_persisted(
     mb_url: str,
     gw_url: str | None,
     accepted_keys: set[tuple[str, str]],
-    latencies_ms: list[float],
+    acceptance_lat_ms: list[float],
+    settlement_lat_ms: list[float],
     elapsed_sec: float,
     recovery_time_sec: float,
     partition_accepted: int,
     partition_authorized_during: int,
     partition_recovered_after: int,
-    incomplete_ops: int,
 ) -> dict[str, Any]:
     accounts = client.get(f"{proc_url}/accounts").json()["accounts"]
     decisions = client.get(f"{proc_url}/decisions").json()["decisions"]
@@ -180,7 +180,7 @@ def derive_metrics_from_persisted(
     duplicate_effects_count = sum(max(0, len(amts) - 1) for amts in debits_by_logical.values())
     duplicate_effects_amount = sum(sum(amts[1:]) for amts in debits_by_logical.values() if len(amts) > 1)
 
-    # Derive lost & unresolved requests from persisted records vs independent accepted_keys log
+    # Derive lost & unresolved requests from persisted records vs HTTP-verified accepted_keys
     persisted_base_keys = {(d["payer_id"], d["idempotency_key"].split("-attempt")[0]) for d in decisions}
     lost_accepted = sum(1 for k in accepted_keys if k not in persisted_base_keys)
 
@@ -190,20 +190,20 @@ def derive_metrics_from_persisted(
         if engine == "ledgerlock"
         else lost_accepted
     )
+    completed_terminal_ops = len(persisted_base_keys & accepted_keys)
+    incomplete_ops = len(accepted_keys) - completed_terminal_ops
 
     intentional_review_cases = 0
     if gw_url:
         cases = client.get(f"{gw_url}/api/reconcile/cases").json()["cases"]
         intentional_review_cases = sum(1 for c in cases if c["status"] == "REVIEW_REQUIRED")
 
-    # Compute expected single-effect oracle balances from the logical workload (excluding lost ops only? No, true expected!)
     expected_bal = dict(seed_map)
     for op in ops:
         if expected_bal[op.payer_id] >= op.amount:
             expected_bal[op.payer_id] -= op.amount
             expected_bal[op.payee_id] += op.amount
 
-    # Also run LEDGERLOCK oracle on persisted state
     oracle_rep = evaluate_oracle(
         seed_accounts=seed_map,
         stored_accounts=stored_map,
@@ -218,16 +218,20 @@ def derive_metrics_from_persisted(
     abs_err_minor = sum(abs(stored_map[k] - expected_bal[k]) for k in seed_map)
 
     return {
-        "benchmark_type": "distributed_end_to_end_http",
+        "benchmark_type": "distributed_end_to_end_http_equivalent_topology",
         "engine": engine,
         "seed": seed,
         "logical_ops": len(ops),
+        "accepted_ops": len(accepted_keys),
+        "completed_terminal_ops": completed_terminal_ops,
+        "incomplete_ops": incomplete_ops,
         "elapsed_sec": round(elapsed_sec, 4),
         "recovery_time_sec": round(recovery_time_sec, 4),
-        "incomplete_ops": incomplete_ops,
-        "throughput_ops_sec": round(len(latencies_ms) / max(0.001, elapsed_sec), 2),
-        "p50_latency_ms": percentile(latencies_ms, 50),
-        "p95_latency_ms": percentile(latencies_ms, 95),
+        "throughput_ops_sec": round(completed_terminal_ops / max(0.001, elapsed_sec), 2),
+        "acceptance_p50_ms": percentile(acceptance_lat_ms, 50),
+        "acceptance_p95_ms": percentile(acceptance_lat_ms, 95),
+        "p50_latency_ms": percentile(settlement_lat_ms, 50),
+        "p95_latency_ms": percentile(settlement_lat_ms, 95),
         "duplicate_effects_count": duplicate_effects_count,
         "duplicate_effects_amount": duplicate_effects_amount,
         "lost_accepted_requests": lost_accepted,
@@ -239,7 +243,7 @@ def derive_metrics_from_persisted(
         "negative_balance_violations": sum(1 for v in stored_map.values() if v < 0),
         "partition_accepted": partition_accepted,
         "partition_authorized_during_partition": partition_authorized_during,
-        "partition_recovered_after_heal": partition_recovered_after,
+        "partition_recovered_after": partition_recovered_after,
         "oracle_passed": oracle_rep.passed,
         "oracle_violations_count": len(oracle_rep.violations),
     }
@@ -248,80 +252,80 @@ def derive_metrics_from_persisted(
 def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     op_rows: list[dict[str, Any]] = []
 
-    # --- 1. NAIVE BASELINE (real HTTP Processor, no canonical retry dedupe, no durable outbox) ---
-    n_proc_port = 19100
-    n_proc = spawn_uvicorn(
-        "backend.processor.app:app",
-        n_proc_port,
-        {"PROCESSOR_DB_PATH": str(tmp_dir / f"naive_proc_{seed}.db")},
-    )
-    n_proc_url = f"http://127.0.0.1:{n_proc_port}"
+    # --- 1. EQUIVALENT-TOPOLOGY NAIVE BASELINE (Naive Merchant A/B -> Processor, 2-hop HTTP) ---
+    n_ports = {"proc": 19100, "ma": 19101, "mb": 19102}
+    n_urls = {k: f"http://127.0.0.1:{p}" for k, p in n_ports.items()}
+    n_env = {"PROCESSOR_URL": n_urls["proc"]}
+    n_proc = spawn_uvicorn("backend.processor.app:app", n_ports["proc"], {**n_env, "PROCESSOR_DB_PATH": str(tmp_dir / f"naive_proc_{seed}.db")})
+    n_ma = spawn_uvicorn("backend.merchant.naive_app:app", n_ports["ma"], {**n_env, "MERCHANT_ID": "naive_merchant_a"})
+    n_mb = spawn_uvicorn("backend.merchant.naive_app:app", n_ports["mb"], {**n_env, "MERCHANT_ID": "naive_merchant_b"})
+
     try:
         with httpx.Client(timeout=5.0) as client:
-            client.post(f"{n_proc_url}/seed", json={"accounts": DEFAULT_SEED_ACCOUNTS, "reset": True}).raise_for_status()
-            n_lat: list[float] = []
+            client.post(f"{n_urls['proc']}/seed", json={"accounts": DEFAULT_SEED_ACCOUNTS, "reset": True}).raise_for_status()
+            n_acc_lat: list[float] = []
+            n_set_lat: list[float] = []
             n_accepted: set[tuple[str, str]] = set()
             n_part_acc = 0
+            n_part_auth_during = 0
             t0_all = time.perf_counter()
 
             for op in ops:
-                t0 = time.perf_counter()
-                n_accepted.add((op.payer_id, op.logical_key))
+                m_url = n_urls["ma"] if op.merchant == "merchant_a" else n_urls["mb"]
+                other_url = n_urls["mb"] if op.merchant == "merchant_a" else n_urls["ma"]
+
                 if op.fault_mode == "PARTITION_SEND":
-                    n_part_acc += 1
-                    n_lat.append(round((time.perf_counter() - t0) * 1000, 3))
-                    op_rows.append({"engine": "naive_baseline", "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": "LOST_DURING_PARTITION", "latency_ms": n_lat[-1]})
+                    client.post(f"{m_url}/faults", json={"partition_send": True}).raise_for_status()
+                    assert client.get(f"{m_url}/faults").json()["partition_send"] is True
+                    dec_before = len(client.get(f"{n_urls['proc']}/decisions").json()["decisions"])
+                    t0 = time.perf_counter()
+                    r = client.post(f"{m_url}/payments", json={
+                        "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
+                        "currency": "FNR", "idempotency_key": op.logical_key,
+                    })
+                    acc_dt = round((time.perf_counter() - t0) * 1000, 3)
+                    dec_after = len(client.get(f"{n_urls['proc']}/decisions").json()["decisions"])
+                    n_part_auth_during += (dec_after - dec_before)
+                    client.post(f"{m_url}/faults", json={"partition_send": False}).raise_for_status()
+                    if r.status_code in (200, 202):
+                        n_accepted.add((op.payer_id, op.logical_key))
+                        n_part_acc += 1
+                    n_acc_lat.append(acc_dt)
+                    op_rows.append({"engine": "naive_baseline", "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": "LOST_DURING_PARTITION", "acceptance_ms": acc_dt, "settlement_ms": None})
                     continue
 
-                if op.fault_mode == "LOST_ACK_RETRY":
-                    client.post(f"{n_proc_url}/faults", json={"drop_next_ack": True}).raise_for_status()
-                    r1 = client.post(f"{n_proc_url}/operations", json={
-                        "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
-                        "currency": "FNR", "op_type": "PAYMENT",
-                        "idempotency_key": f"{op.logical_key}-attempt1",
-                        "origin_merchant": op.merchant, "origin_req_id": f"n-{op.op_index}-1",
-                    })
-                    # Naive client retries with new attempt ID -> double debit!
-                    r2 = client.post(f"{n_proc_url}/operations", json={
-                        "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
-                        "currency": "FNR", "op_type": "PAYMENT",
-                        "idempotency_key": f"{op.logical_key}-attempt2",
-                        "origin_merchant": op.merchant, "origin_req_id": f"n-{op.op_index}-2",
-                    })
-                    status = r2.json().get("status", "UNKNOWN") if r2.status_code == 200 else "ERROR"
-                else:
-                    r1 = client.post(f"{n_proc_url}/operations", json={
-                        "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
-                        "currency": "FNR", "op_type": "PAYMENT",
-                        "idempotency_key": f"{op.logical_key}-attempt1",
-                        "origin_merchant": op.merchant, "origin_req_id": f"n-{op.op_index}-1",
-                    })
-                    status = r1.json().get("status", "UNKNOWN")
-                    if op.fault_mode == "DUPLICATE_RETRY":
-                        client.post(f"{n_proc_url}/operations", json={
-                            "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
-                            "currency": "FNR", "op_type": "PAYMENT",
-                            "idempotency_key": f"{op.logical_key}-attempt2",
-                            "origin_merchant": "merchant_b", "origin_req_id": f"n-{op.op_index}-2",
-                        })
-
+                t0 = time.perf_counter()
+                r = client.post(f"{m_url}/payments", json={
+                    "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
+                    "currency": "FNR", "idempotency_key": op.logical_key,
+                    "drop_next_ack": (op.fault_mode == "LOST_ACK_RETRY"),
+                })
                 dt = round((time.perf_counter() - t0) * 1000, 3)
-                n_lat.append(dt)
-                op_rows.append({"engine": "naive_baseline", "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": status, "latency_ms": dt})
+                if r.status_code in (200, 202):
+                    n_accepted.add((op.payer_id, op.logical_key))
+                if op.fault_mode == "DUPLICATE_RETRY":
+                    client.post(f"{other_url}/payments", json={
+                        "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
+                        "currency": "FNR", "idempotency_key": op.logical_key,
+                    })
+                n_acc_lat.append(dt)
+                n_set_lat.append(dt)
+                status = r.json().get("status", "UNKNOWN") if r.status_code < 400 else "ERROR"
+                op_rows.append({"engine": "naive_baseline", "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": status, "acceptance_ms": dt, "settlement_ms": dt})
 
             n_elapsed = time.perf_counter() - t0_all
             n_sum = derive_metrics_from_persisted(
                 engine="naive_baseline", seed=seed, ops=ops, client=client,
-                proc_url=n_proc_url, ma_url="", mb_url="", gw_url=None,
-                accepted_keys=n_accepted, latencies_ms=n_lat, elapsed_sec=n_elapsed,
-                recovery_time_sec=0.0, partition_accepted=n_part_acc,
-                partition_authorized_during=0, partition_recovered_after=0,
-                incomplete_ops=n_part_acc,
+                proc_url=n_urls["proc"], ma_url=n_urls["ma"], mb_url=n_urls["mb"], gw_url=None,
+                accepted_keys=n_accepted, acceptance_lat_ms=n_acc_lat, settlement_lat_ms=n_set_lat,
+                elapsed_sec=n_elapsed, recovery_time_sec=0.0, partition_accepted=n_part_acc,
+                partition_authorized_during=n_part_auth_during, partition_recovered_after=0,
             )
     finally:
-        stop_proc(n_proc)
+        for p in (n_mb, n_ma, n_proc):
+            stop_proc(p)
 
-    # --- 2. LEDGERLOCK (4 real independent HTTP processes) ---
+    # --- 2. LEDGERLOCK (4 real independent HTTP processes, pooled httpx.AsyncClient) ---
     ports = {"proc": 19200, "ma": 19201, "mb": 19202, "gw": 19205}
     urls = {k: f"http://127.0.0.1:{p}" for k, p in ports.items()}
     common_env = {
@@ -339,57 +343,76 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
     try:
         with httpx.Client(timeout=5.0) as client:
             client.post(f"{urls['gw']}/api/chaos/reset").raise_for_status()
-            l_lat: list[float] = []
+            l_acc_lat: list[float] = []
+            l_set_lat: list[float] = []
             l_accepted: set[tuple[str, str]] = set()
             l_part_acc = 0
             l_part_auth_during = 0
-            part_req_ids: list[tuple[str, str]] = []
+            part_req_ids: list[tuple[str, str, float]] = []
+            lost_ack_reqs: list[tuple[str, str, float]] = []
             t0_all = time.perf_counter()
 
             for op in ops:
-                t0 = time.perf_counter()
                 m_url = urls["ma"] if op.merchant == "merchant_a" else urls["mb"]
                 other_url = urls["mb"] if op.merchant == "merchant_a" else urls["ma"]
-                l_accepted.add((op.payer_id, op.logical_key))
 
                 if op.fault_mode == "PARTITION_SEND":
                     client.post(f"{m_url}/faults", json={"partition_send": True}).raise_for_status()
+                    assert client.get(f"{m_url}/faults").json()["partition_send"] is True
+                    dec_before = len(client.get(f"{urls['proc']}/decisions").json()["decisions"])
+                    t0 = time.perf_counter()
                     r = client.post(f"{m_url}/payments", json={
                         "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
                         "currency": "FNR", "idempotency_key": op.logical_key,
                     })
+                    acc_dt = round((time.perf_counter() - t0) * 1000, 3)
+                    dec_after = len(client.get(f"{urls['proc']}/decisions").json()["decisions"])
+                    l_part_auth_during += (dec_after - dec_before)
                     client.post(f"{m_url}/faults", json={"partition_send": False}).raise_for_status()
-                    l_part_acc += 1
                     proj = r.json()
-                    part_req_ids.append((m_url, proj["merchant_req_id"]))
-                    dt = round((time.perf_counter() - t0) * 1000, 3)
-                    l_lat.append(dt)
-                    op_rows.append({"engine": "ledgerlock", "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": proj["status"], "latency_ms": dt})
+                    if r.status_code in (200, 202):
+                        l_accepted.add((op.payer_id, op.logical_key))
+                        l_part_acc += 1
+                        part_req_ids.append((m_url, proj["merchant_req_id"], t0))
+                    l_acc_lat.append(acc_dt)
+                    op_rows.append({"engine": "ledgerlock", "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": proj["status"], "acceptance_ms": acc_dt, "settlement_ms": None})
                     continue
 
                 if op.fault_mode == "LOST_ACK_RETRY":
                     client.post(f"{m_url}/faults", json={"drop_next_ack": True}).raise_for_status()
 
+                t0 = time.perf_counter()
                 r = client.post(f"{m_url}/payments", json={
                     "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
                     "currency": "FNR", "idempotency_key": op.logical_key,
                 })
+                dt = round((time.perf_counter() - t0) * 1000, 3)
+                proj = r.json()
+                if r.status_code in (200, 202):
+                    l_accepted.add((op.payer_id, op.logical_key))
                 if op.fault_mode == "DUPLICATE_RETRY":
                     client.post(f"{other_url}/payments", json={
                         "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
                         "currency": "FNR", "idempotency_key": op.logical_key,
                     })
-                proj = r.json()
-                dt = round((time.perf_counter() - t0) * 1000, 3)
-                l_lat.append(dt)
-                op_rows.append({"engine": "ledgerlock", "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": proj["status"], "latency_ms": dt})
+                l_acc_lat.append(dt)
+                if proj["status"] in ("CONFIRMED", "FAILED", "REVERSED"):
+                    l_set_lat.append(dt)
+                else:
+                    lost_ack_reqs.append((m_url, proj["merchant_req_id"], t0))
+                op_rows.append({"engine": "ledgerlock", "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": proj["status"], "acceptance_ms": dt, "settlement_ms": dt if proj["status"] != "PENDING" else None})
 
-            # Recovery phase: trigger outbox retry + HTTP reconciliation + stage 1 intentional contradiction
+            # Recovery phase
             t_rec_0 = time.perf_counter()
             client.post(f"{urls['ma']}/outbox/retry").raise_for_status()
             client.post(f"{urls['mb']}/outbox/retry").raise_for_status()
             client.post(f"{urls['gw']}/api/reconcile").raise_for_status()
-            # Intentional unresolved review case (unlabeled contradictory observation)
+
+            for mu, rid, t_start in part_req_ids + lost_ack_reqs:
+                st = client.get(f"{mu}/requests/{rid}").json()["status"]
+                if st in ("CONFIRMED", "FAILED", "REVERSED"):
+                    l_set_lat.append(round((time.perf_counter() - t_start) * 1000, 3))
+
             first_dec = client.get(f"{urls['proc']}/decisions").json()["decisions"][0]
             client.post(f"{urls['gw']}/api/chaos/stage-mismatch", json={
                 "canonical_op_id": first_dec["canonical_op_id"],
@@ -400,18 +423,16 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
             rec_sec = time.perf_counter() - t_rec_0
 
             part_recovered = sum(
-                1 for mu, rid in part_req_ids
+                1 for mu, rid, _ in part_req_ids
                 if client.get(f"{mu}/requests/{rid}").json()["status"] in ("CONFIRMED", "FAILED")
             )
             l_elapsed = time.perf_counter() - t0_all
             l_sum = derive_metrics_from_persisted(
                 engine="ledgerlock", seed=seed, ops=ops, client=client,
                 proc_url=urls["proc"], ma_url=urls["ma"], mb_url=urls["mb"], gw_url=urls["gw"],
-                accepted_keys=l_accepted, latencies_ms=l_lat, elapsed_sec=l_elapsed,
-                recovery_time_sec=rec_sec, partition_accepted=l_part_acc,
-                partition_authorized_during=l_part_auth_during,
-                partition_recovered_after=part_recovered,
-                incomplete_ops=l_part_acc - part_recovered,
+                accepted_keys=l_accepted, acceptance_lat_ms=l_acc_lat, settlement_lat_ms=l_set_lat,
+                elapsed_sec=l_elapsed, recovery_time_sec=rec_sec, partition_accepted=l_part_acc,
+                partition_authorized_during=l_part_auth_during, partition_recovered_after=part_recovered,
             )
     finally:
         for p in (gw_proc, mb_proc, ma_proc, p_proc):
@@ -447,26 +468,26 @@ def write_svg_plot(summaries: list[dict[str, Any]], out_path: Path) -> None:
 
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
   <rect width="100%" height="100%" fill="#0f172a" rx="8"/>
-  <text x="30" y="34" fill="#f8fafc" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="600">Distributed E2E HTTP Benchmark: LEDGERLOCK vs Naive Baseline (3 Seeds x 50 Ops)</text>
+  <text x="30" y="34" fill="#f8fafc" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="600">Equivalent-Topology HTTP Benchmark: LEDGERLOCK vs Naive Baseline (3 Seeds x 50 Ops)</text>
   <rect x="520" y="20" width="14" height="14" fill="#ef4444" rx="2"/><text x="540" y="32" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="12">Naive Baseline</text>
   <rect x="640" y="20" width="14" height="14" fill="#3b82f6" rx="2"/><text x="660" y="32" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="12">LEDGERLOCK</text>
   <line x1="60" y1="220" x2="720" y2="220" stroke="#334155" stroke-width="1"/>
   {''.join(bars)}
-  <text x="30" y="295" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="11">All metrics derived from persisted SQLite WAL records across live uvicorn HTTP services.</text>
+  <text x="30" y="295" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="11">All metrics derived from successful HTTP responses &amp; persisted SQLite WAL records.</text>
 </svg>"""
     out_path.write_text(svg, encoding="utf-8")
 
 
 def main() -> None:
     seeds = [42, 101, 202]
-    n_ops = 50  # 3 paired seeds x 50 logical HTTP ops = 150 ops per engine over real uvicorn processes
+    n_ops = 50
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
 
     all_summaries: list[dict[str, Any]] = []
     all_ops: list[dict[str, Any]] = []
 
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
         tmp_dir = Path(td)
         for seed in seeds:
             workload = generate_workload(seed, n_ops=n_ops)
@@ -492,18 +513,22 @@ def main() -> None:
         return {
             "runs": len(runs),
             "total_logical_ops": sum(r["logical_ops"] for r in runs),
+            "total_accepted_ops": sum(r["accepted_ops"] for r in runs),
+            "total_completed_terminal_ops": sum(r["completed_terminal_ops"] for r in runs),
+            "total_incomplete_ops": sum(r["incomplete_ops"] for r in runs),
             "total_duplicate_effects": sum(r["duplicate_effects_count"] for r in runs),
             "total_duplicate_amount_minor": sum(r["duplicate_effects_amount"] for r in runs),
             "total_lost_accepted": sum(r["lost_accepted_requests"] for r in runs),
             "total_unresolved_pending_ops": sum(r["unresolved_pending_ops"] for r in runs),
             "total_intentional_review_cases": sum(r["intentional_review_cases"] for r in runs),
-            "total_incomplete_ops": sum(r["incomplete_ops"] for r in runs),
             "total_balance_discrepancy_accounts": sum(r["balance_discrepancy_accounts"] for r in runs),
             "total_balance_abs_error_minor": sum(r["balance_abs_error_minor"] for r in runs),
             "partition_accepted": sum(r["partition_accepted"] for r in runs),
             "partition_authorized_during": sum(r["partition_authorized_during_partition"] for r in runs),
-            "partition_recovered_after": sum(r["partition_recovered_after_heal"] for r in runs),
+            "partition_recovered_after": sum(r["partition_recovered_after"] for r in runs),
             "avg_recovery_time_sec": round(statistics.mean(r["recovery_time_sec"] for r in runs), 4),
+            "avg_acceptance_p50_ms": round(statistics.mean(r["acceptance_p50_ms"] for r in runs), 3),
+            "avg_acceptance_p95_ms": round(statistics.mean(r["acceptance_p95_ms"] for r in runs), 3),
             "avg_p50_latency_ms": round(statistics.mean(r["p50_latency_ms"] for r in runs), 3),
             "avg_p95_latency_ms": round(statistics.mean(r["p95_latency_ms"] for r in runs), 3),
             "avg_throughput_ops_sec": round(statistics.mean(r["throughput_ops_sec"] for r in runs), 2),
@@ -512,7 +537,7 @@ def main() -> None:
         }
 
     summary_payload = {
-        "benchmark_type": "distributed_end_to_end_http",
+        "benchmark_type": "distributed_end_to_end_http_equivalent_topology",
         "generated_at": utc_now_iso(),
         "seeds": seeds,
         "ops_per_seed": n_ops,

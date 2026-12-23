@@ -6,7 +6,7 @@
 LEDGERLOCK is a fault-tolerant distributed payment reconciliation engine designed to guarantee **at-most-once financial effects** under network partitions, lost acknowledgements, duplicate cross-merchant retries, and process crashes. Rather than claiming impossible distributed global atomicity or exactly-once network delivery, LEDGERLOCK separates **durable local acceptance** (merchant outbox) from **authoritative settlement** (single-writer serialized processor ledger) and **HTTP-only explainable reconciliation**.
 
 ## 2. Architecture & Consistency Model
-LEDGERLOCK runs as four independent processes with physically separate SQLite WAL (`synchronous=FULL`, `foreign_keys=ON`) stores:
+LEDGERLOCK runs as four independent processes with physically separate SQLite WAL (`synchronous=FULL`, `foreign_keys=ON`) stores and pooled `httpx.AsyncClient` connections:
 - **Processor (`:8100`, `processor.db`)**: Authoritative balances, canonical decisions, double-entry journal, reversal links, and SHA-256 hash-chained audit log. All state transitions execute inside a single `BEGIN IMMEDIATE` transaction.
 - **Merchant A (`:8101`, `merchant_a.db`)** & **Merchant B (`:8102`, `merchant_b.db`)**: Durable local request acceptance + outbox before returning `HTTP 202 PENDING`, bounded exponential backoff with jitter, and inbox deduplication.
 - **Gateway & Reconciler (`:8105`, `gateway.db`)**: Periodic and on-demand HTTP-only reconciliation, independent correctness oracle, and read/command proxy for the React console.
@@ -22,10 +22,12 @@ The oracle independently reconstructs expected account balances from `seed_balan
 ## 5. Reconciliation & Tamper-Evident Audit Chain
 The reconciler fetches state exclusively via HTTP and derives classifications (`ACK_LOST`, `DELAYED_CONFIRMATION`, `MISSING_PROJECTION`, `PAYLOAD_CONFLICT`, `LEDGER_MISMATCH`, `UNKNOWN_ORIGIN`, `TAMPER_EVIDENCE_FAIL`) by comparing expected vs observed evidence without preclassified labels. Audit events link via `prev_hash` and `event_hash` (`SHA-256`). *Trust limitation*: without external trusted notarization, an attacker with full DB write access can rewrite and re-hash history.
 
-## 6. Distributed End-to-End HTTP Benchmark Results (Measured)
-Across 3 paired seeds × 50 logical HTTP operations (150 ops per engine) on live `uvicorn` processes with identical seeded workloads and fault schedules (all metrics derived strictly from persisted SQLite WAL records):
-- **Naive Baseline**: 28 duplicate effects (9,114 FNR minor units), 13 lost accepted requests (13 incomplete), 15 account balance discrepancies (12,344 FNR minor units total error), 0/13 partition requests recovered after heal, 0 conservation violations. Avg p50/p95: 22.153 / 95.433 ms; 93.98 ops/s.
-- **LEDGERLOCK**: **0 duplicate effects**, **0 lost accepted requests**, **0 unresolved pending ops** (3 intentional review cases), **13/13 partition requests recovered after heal** (0 authorized during partition), **0 balance discrepancies**, 0 conservation/negative violations. Avg recovery time: 3.4969 s. Avg p50/p95: 747.6 / 1408.061 ms; 1.23 ops/s.
+## 6. Equivalent-Topology Distributed HTTP Benchmark Results (Measured)
+Profiling identified per-request `httpx.AsyncClient()` instantiation (SSL context/Windows cert store load + TCP handshake) as the primary 706 ms bottleneck; introducing lifespan HTTP connection pooling reduced median 2-hop latency to ~25 ms while preserving `PRAGMA synchronous=FULL`.
+
+Across 3 paired seeds × 50 logical HTTP operations (150 ops per engine) over an equivalent 2-hop HTTP topology (`Client -> Merchant A/B -> Processor`):
+- **Naive Baseline**: 137/150 completed (13 lost during partition), 27 duplicate effects (8,788 FNR minor units), 15 account balance discrepancies (11,692 FNR minor units error), 0/13 partition requests recovered, 0 conservation violations. Acceptance p50/p95: 31.981 / 103.412 ms; Settlement p50/p95: 32.892 / 104.828 ms; 31.42 completed ops/s.
+- **LEDGERLOCK**: **150/150 completed (0 incomplete)**, **0 duplicate effects**, **0 lost accepted requests**, **0 unresolved pending ops** (3 intentional review cases), **13/13 partition requests recovered after heal** (0 authorized during partition), **0 balance discrepancies**, 0 conservation/negative violations. Avg recovery time: 1.2175 s. Acceptance p50/p95: 24.007 / 319.949 ms; Settlement p50/p95: 25.37 / 3191.197 ms; 12.76 completed ops/s.
 
 ## 7. Security Model & Limitations
 - Localhost-only binding, parameterized SQL, strict Pydantic/protocol validation, demo token for mutations.

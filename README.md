@@ -10,7 +10,7 @@ A payment can be delivered or attempted more than once, but its financial effect
 ## Architecture
 Four independent processes with physically separate SQLite WAL (`synchronous=FULL`, `foreign_keys=ON`) stores:
 - **Processor (`127.0.0.1:8100`, `processor.db`)**: Authoritative balances, canonical decisions (`UNIQUE(payer_id, idempotency_key)`), double-entry journal, linked compensations, SHA-256 hash-chained audit log.
-- **Merchant A (`127.0.0.1:8101`, `merchant_a.db`)** & **Merchant B (`127.0.0.1:8102`, `merchant_b.db`)**: Atomic local acceptance + durable outbox before `HTTP 202 PENDING`, bounded exponential backoff with jitter, inbox dedupe, and quarantine.
+- **Merchant A (`127.0.0.1:8101`, `merchant_a.db`)** & **Merchant B (`127.0.0.1:8102`, `merchant_b.db`)**: Atomic local acceptance + durable outbox before `HTTP 202 PENDING`, bounded exponential backoff with jitter, pooled HTTP client, inbox dedupe, and quarantine.
 - **Gateway & Reconciler (`127.0.0.1:8105`, `gateway.db`)**: HTTP-only reconciliation worker, independent 6-invariant correctness oracle, Chaos Lab API, and proxy for the React/TypeScript console.
 
 See [docs/architecture.mmd](docs/architecture.mmd) and [docs/sequence_lost_ack.mmd](docs/sequence_lost_ack.mmd).
@@ -35,7 +35,7 @@ cd frontend; npm install; npm run build; cd ..
 # Run one-command 9-phase deterministic judge demo (starts/stops 4-process cluster)
 .\.venv\Scripts\python.exe scripts/demo.py --seed 42 --start-cluster
 
-# Run distributed end-to-end HTTP paired benchmark (Naive Baseline vs LEDGERLOCK)
+# Run equivalent-topology HTTP paired benchmark (Naive Baseline vs LEDGERLOCK)
 .\.venv\Scripts\python.exe benchmark/run_benchmark.py
 
 # Start interactive cluster + UI dev server
@@ -56,25 +56,27 @@ python3 -m venv .venv
 (cd frontend && npm run dev)
 ```
 
-## Measured Distributed E2E HTTP Benchmark (3 Paired Seeds × 50 Logical Ops = 150 Ops/Engine)
-All metrics below are derived strictly from persisted SQLite WAL records and HTTP responses across live `uvicorn` processes:
+## Measured Equivalent-Topology HTTP Benchmark (3 Paired Seeds × 50 Logical Ops = 150 Ops/Engine)
+Both engines run over an equivalent 2-hop HTTP topology (`Client -> Merchant A/B -> Processor`) with pooled HTTP connections and SQLite WAL (`synchronous=FULL`). All metrics are derived strictly from successful HTTP responses and persisted SQLite WAL records:
 
-| Metric | Naive Baseline | LEDGERLOCK |
+| Metric | Equivalent-Topology Naive Baseline | LEDGERLOCK |
 |---|---|---|
-| Duplicate Financial Effects | 28 (9,114 FNR) | **0 (0 FNR)** |
+| Completed Terminal Ops / Incomplete Ops | 137 / 13 | **150 / 0** |
+| Duplicate Financial Effects | 27 (8,788 FNR) | **0 (0 FNR)** |
 | Lost Durably Accepted Requests | 13 | **0** |
 | Unresolved Pending / Intentional Review Cases | 13 / 0 | **0 / 3** |
 | Partition Accepted / Auth During / Recovered After | 13 / 0 / 0 | **13 / 0 / 13** |
-| Balance Discrepancy Accounts | 15 (12,344 FNR error) | **0 (0 FNR error)** |
+| Balance Discrepancy Accounts | 15 (11,692 FNR error) | **0 (0 FNR error)** |
 | Conservation / Negative Balance Violations | 0 / 0 | **0 / 0** |
-| Avg Recovery Time (sec) | 0.0 | **3.4969** |
-| Avg p50 / p95 Latency (ms) | 22.153 / 95.433 | 747.6 / 1408.061 |
-| Avg Throughput (ops/sec) | 93.98 | 1.23 |
+| Avg Recovery Time (sec) | 0.0 | **1.2175** |
+| Avg Acceptance Latency p50 / p95 (ms) | 31.981 / 103.412 | **24.007 / 319.949** |
+| Avg Terminal Settlement Latency p50 / p95 (ms) | 32.892 / 104.828 | **25.37 / 3191.197** |
+| Avg Settlement Throughput (completed ops/sec) | 31.42 | 12.76 |
 
 Raw artifacts: [evidence/benchmark_summary.json](evidence/benchmark_summary.json), [evidence/benchmark_summary.csv](evidence/benchmark_summary.csv), [evidence/benchmark_operations.csv](evidence/benchmark_operations.csv), [evidence/benchmark_comparison.svg](evidence/benchmark_comparison.svg).
 
 ## Honest Limitations & Trust Assumptions
-- End-to-end HTTP + durable SQLite WAL (`synchronous=FULL`) + merchant-to-processor hop introduces ~747 ms median latency vs 22 ms for un-replicated direct calls without retry durability.
+- Deferred partition/lost-ACK recovery raises tail settlement latency (`p95 = 3191.197 ms`) and lowers net settlement throughput (`12.76 ops/sec` vs `31.42 ops/sec` for naive baseline that drops partitioned requests and double-debits retries).
 - Single-processor SQLite WAL writer bottleneck; no cross-region replication or Byzantine fault tolerance.
 - Without external trusted notarization, an attacker with full DB write access can rewrite and re-hash audit history.
 - Docker Compose (`compose.yaml`) was not executed locally (Docker unavailable on test host).

@@ -209,6 +209,7 @@ async def run_http_reconciliation(
     cfg: ServiceConfig,
     merchant_urls: Optional[dict[str, str]] = None,
     processor_url: Optional[str] = None,
+    http_client: Optional[httpx.AsyncClient] = None,
 ) -> dict[str, Any]:
     """Fetch authoritative state and merchant projections over HTTP and reconcile discrepancies."""
     proc_url = (processor_url or cfg.processor_url).rstrip("/")
@@ -217,7 +218,9 @@ async def run_http_reconciliation(
         "merchant_b": cfg.merchant_b_url.rstrip("/"),
     }
 
-    async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
+    owns_client = http_client is None
+    client = http_client or httpx.AsyncClient(timeout=cfg.http_timeout_sec)
+    try:
         proc_dec_resp = await client.get(f"{proc_url}/decisions")
         proc_dec_resp.raise_for_status()
         decisions = proc_dec_resp.json()["decisions"]
@@ -446,3 +449,6 @@ async def run_http_reconciliation(
             "audit_verification": audit_verif,
             "cases": cases,
         }
+    finally:
+        if owns_client:
+            await client.aclose()

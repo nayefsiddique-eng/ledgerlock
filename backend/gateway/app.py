@@ -60,6 +60,7 @@ def create_gateway_app(
         "store": None,
         "worker_task": None,
         "last_reconcile": None,
+        "http_client": None,
     }
 
     def get_store() -> ReconcilerStore:
@@ -67,10 +68,15 @@ def create_gateway_app(
             state["store"] = ReconcilerStore(resolved_db)
         return state["store"]
 
+    def get_client() -> httpx.AsyncClient:
+        if state["http_client"] is None:
+            state["http_client"] = httpx.AsyncClient(timeout=cfg.http_timeout_sec)
+        return state["http_client"]
+
     async def reconcile_loop() -> None:
         while True:
             try:
-                res = await run_http_reconciliation(get_store(), cfg, merch_urls, proc_url)
+                res = await run_http_reconciliation(get_store(), cfg, merch_urls, proc_url, http_client=get_client())
                 state["last_reconcile"] = {"timestamp": utc_now_iso(), "summary": res}
             except asyncio.CancelledError:
                 break
@@ -81,6 +87,7 @@ def create_gateway_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         get_store()
+        get_client()
         if enable_worker:
             state["worker_task"] = asyncio.create_task(reconcile_loop())
         yield
@@ -90,6 +97,8 @@ def create_gateway_app(
                 await state["worker_task"]
             except asyncio.CancelledError:
                 pass
+        if state["http_client"]:
+            await state["http_client"].aclose()
         if state["store"]:
             state["store"].close()
 
@@ -283,7 +292,7 @@ def create_gateway_app(
 
     @app.post("/api/reconcile")
     async def trigger_reconcile() -> dict[str, Any]:
-        res = await run_http_reconciliation(get_store(), cfg, merch_urls, proc_url)
+        res = await run_http_reconciliation(get_store(), cfg, merch_urls, proc_url, http_client=get_client())
         state["last_reconcile"] = {"timestamp": utc_now_iso(), "summary": res}
         return res
 
@@ -345,7 +354,7 @@ def create_gateway_app(
             observed=req.observed,
             reason=req.reason,
         )
-        rec = await run_http_reconciliation(get_store(), cfg, merch_urls, proc_url)
+        rec = await run_http_reconciliation(get_store(), cfg, merch_urls, proc_url, http_client=get_client())
         return {"staged": staged, "reconcile_summary": rec}
 
     @app.post("/api/chaos/tamper-test")
@@ -387,19 +396,19 @@ def create_gateway_app(
     async def reset_demo(x_demo_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
         check_token(x_demo_token)
         get_store().reset()
-        async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
-            await client.post(
-                f"{proc_url}/seed",
-                json={"accounts": DEFAULT_SEED_ACCOUNTS, "reset": True},
-                headers={"X-Demo-Token": cfg.demo_token},
-            )
-            await client.post(
-                f"{proc_url}/faults",
-                json={"drop_next_ack": False, "crash_point": None},
-                headers={"X-Demo-Token": cfg.demo_token},
-            )
-            for m_url in merch_urls.values():
-                await client.post(f"{m_url}/reset", headers={"X-Demo-Token": cfg.demo_token})
+        client = get_client()
+        await client.post(
+            f"{proc_url}/seed",
+            json={"accounts": DEFAULT_SEED_ACCOUNTS, "reset": True},
+            headers={"X-Demo-Token": cfg.demo_token},
+        )
+        await client.post(
+            f"{proc_url}/faults",
+            json={"drop_next_ack": False, "crash_point": None},
+            headers={"X-Demo-Token": cfg.demo_token},
+        )
+        for m_url in merch_urls.values():
+            await client.post(f"{m_url}/reset", headers={"X-Demo-Token": cfg.demo_token})
         return {"status": "reset_complete", "accounts": DEFAULT_SEED_ACCOUNTS}
 
     @app.get("/api/benchmark")

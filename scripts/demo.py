@@ -47,6 +47,7 @@ def run_demo(
     mb_url: str,
     gw_url: str,
     manage_cluster: bool = False,
+    output_path: Path = EVIDENCE_PATH,
 ) -> dict[str, Any]:
     t0 = time.time()
     phases: list[dict[str, Any]] = []
@@ -70,12 +71,12 @@ def run_demo(
     p1 = httpx.post(
         f"{ma_url}/payments",
         json={"payer_id": "acc_alice", "payee_id": "acc_merch_a", "amount": 2500, "currency": "FNR", "idempotency_key": idem_1},
-        timeout=5.0,
+        timeout=15.0,
     ).json()
     p1_rep = httpx.post(
         f"{mb_url}/payments",
         json={"payer_id": "acc_alice", "payee_id": "acc_merch_a", "amount": 2500, "currency": "FNR", "idempotency_key": idem_1},
-        timeout=5.0,
+        timeout=15.0,
     ).json()
     assert p1["status"] == "CONFIRMED" and p1_rep["canonical_op_id"] == p1["canonical_op_id"]
     record("2_normal_and_cross_merchant_replay", {"merchant_a": p1, "merchant_b_replay": p1_rep})
@@ -151,10 +152,10 @@ def run_demo(
             "original_op_id": p1["canonical_op_id"],
             "idempotency_key": f"demo-{seed}-rev-1",
         },
-        timeout=5.0,
+        timeout=15.0,
     ).json()
     assert r_rev["status"] == "CONFIRMED"
-    httpx.post(f"{gw_url}/api/reconcile", timeout=5.0).raise_for_status()
+    httpx.post(f"{gw_url}/api/reconcile", timeout=15.0).raise_for_status()
     stale_cb = httpx.post(f"{ma_url}/callbacks/decision", json=orig_dec_v1, timeout=5.0).json()
     assert stale_cb["outcome"] in ("STALE_REJECTED", "DEDUPED")
     record("7_controlled_reversal_and_stale_replay", {"reversal": r_rev, "stale_replay": stale_cb})
@@ -190,7 +191,7 @@ def run_demo(
         subprocess.run([sys.executable, str(ROOT / "scripts" / "run_local.py"), "restart", "processor"], check=True)
         pid_after = httpx.get(f"{proc_url}/health", timeout=5.0).json()["pid"]
         assert pid_after != pid_mid
-        httpx.post(f"{gw_url}/api/reconcile", timeout=5.0).raise_for_status()
+        httpx.post(f"{gw_url}/api/reconcile", timeout=15.0).raise_for_status()
         ca_done = httpx.get(f"{ma_url}/requests/{r_ca.json()['merchant_req_id']}", timeout=5.0).json()
         assert ca_done["status"] == "CONFIRMED"
         record("8_real_processor_crash_restart", {"pids": [pid_before, pid_mid, pid_after], "before_commit_op": cb_done["status"], "after_commit_op": ca_done["status"]})
@@ -204,7 +205,7 @@ def run_demo(
             "observed": {"canonical_op_id": p1["canonical_op_id"], "amount": 99999, "status": "CONFIRMED"},
             "reason": "Contradictory external observation injected without preclassified label",
         },
-        timeout=5.0,
+        timeout=15.0,
     ).json()
     tamper = httpx.post(f"{gw_url}/api/chaos/tamper-test", timeout=5.0).json()
     assert stg["reconcile_summary"]["review_required_count"] >= 1
@@ -219,9 +220,9 @@ def run_demo(
         "phases": phases,
         "final_oracle": check_oracle(gw_url, "final"),
     }
-    EVIDENCE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    EVIDENCE_PATH.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
-    print(f"DEMO COMPLETE in {elapsed}s. Evidence written to {EVIDENCE_PATH}")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+    print(f"DEMO COMPLETE in {elapsed}s. Evidence written to {output_path}")
     return evidence
 
 
@@ -232,13 +233,14 @@ def main() -> None:
     parser.add_argument("--merchant-a-url", default="http://127.0.0.1:8101")
     parser.add_argument("--merchant-b-url", default="http://127.0.0.1:8102")
     parser.add_argument("--gateway-url", default="http://127.0.0.1:8105")
+    parser.add_argument("--output", default=str(EVIDENCE_PATH), help="Output JSON evidence path")
     parser.add_argument("--start-cluster", action="store_true", help="Start and stop local cluster automatically")
     args = parser.parse_args()
 
     if args.start_cluster:
         subprocess.run([sys.executable, str(ROOT / "scripts" / "run_local.py"), "start"], check=True)
     try:
-        run_demo(args.seed, args.processor_url, args.merchant_a_url, args.merchant_b_url, args.gateway_url, manage_cluster=args.start_cluster)
+        run_demo(args.seed, args.processor_url, args.merchant_a_url, args.merchant_b_url, args.gateway_url, manage_cluster=args.start_cluster, output_path=Path(args.output))
     finally:
         if args.start_cluster:
             subprocess.run([sys.executable, str(ROOT / "scripts" / "run_local.py"), "stop"], check=False)

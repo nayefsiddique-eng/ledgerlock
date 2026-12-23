@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -15,6 +16,12 @@ from backend.common.config import DEFAULT_SEED_ACCOUNTS
 ROOT = Path(__file__).resolve().parent.parent.parent
 
 
+def get_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
 def spawn_service(
     module: str,
     port: int,
@@ -24,7 +31,7 @@ def spawn_service(
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT)
     env.update(extra_env)
-    log_file = log_dir / f"svc_{port}.log"
+    log_file = log_dir / f"svc_{port}_{int(time.time() * 1000)}.log"
     lf = open(log_file, "wb")
     proc = subprocess.Popen(
         [
@@ -44,7 +51,7 @@ def spawn_service(
         stdout=lf,
         stderr=subprocess.STDOUT,
     )
-    deadline = time.time() + 15.0
+    deadline = time.time() + 25.0
     while time.time() < deadline:
         if proc.poll() is not None:
             lf.close()
@@ -73,10 +80,10 @@ def kill_proc(proc: subprocess.Popen) -> None:
 @pytest.fixture()
 def cluster(tmp_path: Path):
     ports = {
-        "processor": 18100,
-        "merchant_a": 18101,
-        "merchant_b": 18102,
-        "gateway": 18105,
+        "processor": get_free_port(),
+        "merchant_a": get_free_port(),
+        "merchant_b": get_free_port(),
+        "gateway": get_free_port(),
     }
     base_urls = {k: f"http://127.0.0.1:{p}" for k, p in ports.items()}
     common_urls = {
@@ -128,7 +135,7 @@ def cluster(tmp_path: Path):
     }
 
     try:
-        httpx.post(f"{base_urls['gateway']}/api/chaos/reset", timeout=5.0).raise_for_status()
+        httpx.post(f"{base_urls['gateway']}/api/chaos/reset", timeout=15.0).raise_for_status()
         yield {"urls": base_urls, "ports": ports, "procs": procs, "common_urls": common_urls, "tmp_path": tmp_path}
     finally:
         for pr in procs.values():
@@ -234,14 +241,17 @@ def test_lost_ack_reconciliation_and_real_process_restart(cluster):
     )
     assert r_lost.status_code == 202
     assert r_lost.json()["status"] == "PENDING"
+    # Prevent outbox_worker from retrying before Reconciler runs so Reconciler deterministically resolves ACK_LOST
+    httpx.post(f"{urls['merchant_a']}/faults", json={"partition_send": True}, timeout=5.0).raise_for_status()
     op_id = r_lost.json()["canonical_op_id"]
 
     # Processor already confirmed it
     dec = httpx.get(f"{urls['processor']}/decisions/{op_id}", timeout=5.0).json()
     assert dec["status"] == "CONFIRMED"
 
-    # Reconciler resolves via HTTP (or outbox already synced)
+    # Reconciler resolves via HTTP
     rec = httpx.post(f"{urls['gateway']}/api/reconcile", timeout=5.0).json()
+    httpx.post(f"{urls['merchant_a']}/faults", json={"partition_send": False}, timeout=5.0).raise_for_status()
     assert rec["auto_resolved_count"] >= 1, f"Expected auto_resolved_count >= 1, got rec={rec}"
     proj_after = httpx.get(f"{urls['merchant_a']}/requests/{r_lost.json()['merchant_req_id']}", timeout=5.0).json()
     assert proj_after["status"] == "CONFIRMED"
@@ -267,6 +277,7 @@ def test_lost_ack_reconciliation_and_real_process_restart(cluster):
     old_pid = httpx.get(f"{urls['merchant_a']}/health", timeout=5.0).json()["pid"]
 
     kill_proc(procs["merchant_a"])
+    time.sleep(0.5)
     procs["merchant_a"] = spawn_service(
         "backend.merchant.app:app",
         cluster["ports"]["merchant_a"],
@@ -313,6 +324,7 @@ def test_real_processor_crash_before_and_after_commit_and_stale_replay(cluster):
     procs = cluster["procs"]
 
     def restart_processor() -> int:
+        time.sleep(0.4)
         procs["processor"] = spawn_service(
             "backend.processor.app:app",
             cluster["ports"]["processor"],

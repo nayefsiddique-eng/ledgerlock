@@ -382,8 +382,11 @@ class MerchantStore:
             cur = self.conn.execute(
                 """
                 UPDATE outbox
-                SET status = 'PENDING', attempts = 0, next_retry_at = ?, updated_at = ?
-                WHERE status = 'DEAD_LETTER';
+                SET status = 'PENDING',
+                    attempts = CASE WHEN status = 'DEAD_LETTER' THEN 0 ELSE attempts END,
+                    next_retry_at = ?,
+                    updated_at = ?
+                WHERE status IN ('DEAD_LETTER', 'PENDING');
                 """,
                 (now, now),
             )
