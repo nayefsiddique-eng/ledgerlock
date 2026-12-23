@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -70,7 +71,10 @@ def test_full_cluster_demo_and_gateway_api_endpoints():
         pp = httpx.get(f"http://127.0.0.1:8105/api/transactions/{first_op}/passport", timeout=5.0).json()
         assert verify_payment_passport(pp)["valid"] is True
 
-        dr = httpx.post("http://127.0.0.1:8105/api/reconcile/dry-run", timeout=5.0).json()
+        tokens = json.loads((ROOT / "runtime" / ".tokens.json").read_text(encoding="utf-8"))
+        op_hdr = {"X-Operator-Token": tokens["operator_token"]}
+
+        dr = httpx.post("http://127.0.0.1:8105/api/reconcile/dry-run", headers=op_hdr, timeout=5.0).json()
         assert dr["dry_run"] is True
 
         csv_ok = httpx.post(
@@ -82,13 +86,14 @@ def test_full_cluster_demo_and_gateway_api_endpoints():
                     f"{first_op},{decs[0]['payer_id']},{decs[0]['payee_id']},{decs[0]['amount']},{decs[0]['status']}\n"
                 )
             },
+            headers=op_hdr,
             timeout=5.0,
         )
         assert csv_ok.status_code == 200
         assert csv_ok.json()["matched"] == 1
         assert any(r["classification"] == "DUPLICATE_CSV_ROW" for r in csv_ok.json()["results"])
 
-        csv_bad = httpx.post("http://127.0.0.1:8105/api/reconcile/csv", json={"csv_text": "bad,header\n1,2\n"}, timeout=5.0)
+        csv_bad = httpx.post("http://127.0.0.1:8105/api/reconcile/csv", json={"csv_text": "bad,header\n1,2\n"}, headers=op_hdr, timeout=5.0)
         assert csv_bad.status_code == 400
 
         pm = httpx.get("http://127.0.0.1:8105/api/incidents/postmortem", timeout=5.0).json()

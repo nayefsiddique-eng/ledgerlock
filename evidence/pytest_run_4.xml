@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="24" time="576.824" timestamp="2026-12-24T01:03:47.915485+05:30" hostname="DESKTOP-KABTISG"><testcase classname="tests.e2e.test_full_cluster_and_ui_proxy" name="test_full_cluster_demo_and_gateway_api_endpoints" time="59.361"><failure message="subprocess.CalledProcessError: Command '['C:\\Users\\Admin pc\\.gemini\\antigravity\\scratch\\ledgerlock\\.venv\\Scripts\\python.exe', 'C:\\Users\\Admin pc\\.gemini\\antigravity\\scratch\\ledgerlock\\scripts\\demo.py', '--seed', '42', '--output', 'C:\\Users\\Admin pc\\.gemini\\antigravity\\scratch\\ledgerlock\\evidence\\e2e_demo_evidence.json']' returned non-zero exit status 1.">def test_full_cluster_demo_and_gateway_api_endpoints():
+        sup = subprocess.Popen(
+            [sys.executable, str(ROOT / "scripts" / "run_local.py"), "start", "--foreground"],
+            cwd=str(ROOT),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            deadline = time.time() + 45.0
+            while time.time() &lt; deadline:
+                try:
+                    if httpx.get("http://127.0.0.1:8105/health", timeout=1.0).status_code == 200:
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.25)
+            else:
+                raise RuntimeError("Cluster gateway failed to become healthy")
+    
+            e2e_evidence = ROOT / "evidence" / "e2e_demo_evidence.json"
+&gt;           subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "demo.py"), "--seed", "42", "--output", str(e2e_evidence)],
+                check=True,
+            )
+
+tests\e2e\test_full_cluster_and_ui_proxy.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+input = None, capture_output = False, timeout = None, check = True
+popenargs = (['C:\\Users\\Admin pc\\.gemini\\antigravity\\scratch\\ledgerlock\\.venv\\Scripts\\python.exe', 'C:\\Users\\Admin pc\\...'42', '--output', 'C:\\Users\\Admin pc\\.gemini\\antigravity\\scratch\\ledgerlock\\evidence\\e2e_demo_evidence.json'],)
+kwargs = {}
+process = &lt;Popen: returncode: 1 args: ['C:\\Users\\Admin pc\\.gemini\\antigravity\\scr...&gt;
+stdout = None, stderr = None, retcode = 1
+
+    def run(*popenargs,
+            input=None, capture_output=False, timeout=None, check=False, **kwargs):
+        """Run command with arguments and return a CompletedProcess instance.
+    
+        The returned instance will have attributes args, returncode, stdout and
+        stderr. By default, stdout and stderr are not captured, and those attributes
+        will be None. Pass stdout=PIPE and/or stderr=PIPE in order to capture them,
+        or pass capture_output=True to capture both.
+    
+        If check is True and the exit code was non-zero, it raises a
+        CalledProcessError. The CalledProcessError object will have the return code
+        in the returncode attribute, and output &amp; stderr attributes if those streams
+        were captured.
+    
+        If timeout (seconds) is given and the process takes too long,
+         a TimeoutExpired exception will be raised.
+    
+        There is an optional argument "input", allowing you to
+        pass bytes or a string to the subprocess's stdin.  If you use this argument
+        you may not also use the Popen constructor's "stdin" argument, as
+        it will be used internally.
+    
+        By default, all communication is in bytes, and therefore any "input" should
+        be bytes, and the stdout and stderr will be bytes. If in text mode, any
+        "input" should be a string, and stdout and stderr will be strings decoded
+        according to locale encoding, or by "encoding" if set. Text mode is
+        triggered by setting any of text, encoding, errors or universal_newlines.
+    
+        The other arguments are the same as for the Popen constructor.
+        """
+        if input is not None:
+            if kwargs.get('stdin') is not None:
+                raise ValueError('stdin and input arguments may not both be used.')
+            kwargs['stdin'] = PIPE
+    
+        if capture_output:
+            if kwargs.get('stdout') is not None or kwargs.get('stderr') is not None:
+                raise ValueError('stdout and stderr arguments may not be used '
+                                 'with capture_output.')
+            kwargs['stdout'] = PIPE
+            kwargs['stderr'] = PIPE
+    
+        with Popen(*popenargs, **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except TimeoutExpired as exc:
+                process.kill()
+                if _mswindows:
+                    # Windows accumulates the output in a single blocking
+                    # read() call run on child threads, with the timeout
+                    # being done in a join() on those threads.  communicate()
+                    # _after_ kill() is required to collect that and add it
+                    # to the exception.
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    # POSIX _communicate already populated the output so
+                    # far into the TimeoutExpired exception.
+                    process.wait()
+                raise
+            except:  # Including KeyboardInterrupt, communicate handled that.
+                process.kill()
+                # We don't call process.wait() as .__exit__ does that for us.
+                raise
+            retcode = process.poll()
+            if check and retcode:
+&gt;               raise CalledProcessError(retcode, process.args,
+                                         output=stdout, stderr=stderr)
+E               subprocess.CalledProcessError: Command '['C:\\Users\\Admin pc\\.gemini\\antigravity\\scratch\\ledgerlock\\.venv\\Scripts\\python.exe', 'C:\\Users\\Admin pc\\.gemini\\antigravity\\scratch\\ledgerlock\\scripts\\demo.py', '--seed', '42', '--output', 'C:\\Users\\Admin pc\\.gemini\\antigravity\\scratch\\ledgerlock\\evidence\\e2e_demo_evidence.json']' returned non-zero exit status 1.
+
+..\..\..\..\AppData\Local\Programs\Python\Python314\Lib\subprocess.py:578: CalledProcessError</failure></testcase><testcase classname="tests.integration.test_concurrency_stress" name="test_200_concurrent_requests_5_repeats_atomicity" time="402.740" /><testcase classname="tests.integration.test_multiprocess_recovery" name="test_cross_merchant_replay_conflict_and_concurrent_overspend" time="18.815" /><testcase classname="tests.integration.test_multiprocess_recovery" name="test_lost_ack_reconciliation_and_real_process_restart" time="25.872" /><testcase classname="tests.integration.test_multiprocess_recovery" name="test_real_processor_crash_before_and_after_commit_and_stale_replay" time="27.231" /><testcase classname="tests.unit.test_auth_and_terminal" name="test_service_and_operator_auth_separation_and_rejection" time="1.228" /><testcase classname="tests.unit.test_auth_and_terminal" name="test_terminal_failure_for_unknown_account_and_dead_letter_uncertainty" time="0.067" /><testcase classname="tests.unit.test_oracle_and_audit" name="test_audit_chain_verification_and_tamper_detection" time="0.030" /><testcase classname="tests.unit.test_oracle_and_audit" name="test_oracle_catches_balance_tamper" time="0.001" /><testcase classname="tests.unit.test_oracle_and_audit" name="test_oracle_catches_swapped_accounts_and_wrong_pair_even_when_conservation_passes" time="0.002" /><testcase classname="tests.unit.test_oracle_and_audit" name="test_oracle_rejects_confirmed_merchant_when_processor_failed_and_missing_accepted" time="0.002" /><testcase classname="tests.unit.test_oracle_and_audit" name="test_audit_completeness_catches_suffix_middle_modification_and_reordering" time="0.031" /><testcase classname="tests.unit.test_oracle_and_audit" name="test_oracle_catches_repeated_debit_for_same_logical_operation" time="0.001" /><testcase classname="tests.unit.test_passport_and_p0" name="test_payment_passport_build_verify_and_tamper_cli" time="2.863" /><testcase classname="tests.unit.test_passport_and_p0" name="test_gateway_unavailable_blast_radius_and_csv_validation" time="35.421" /><testcase classname="tests.unit.test_processor_ledger" name="test_atomic_payment_idempotency_and_conflict" time="0.040" /><testcase classname="tests.unit.test_processor_ledger" name="test_insufficient_funds_and_unknown_account" time="0.031" /><testcase classname="tests.unit.test_processor_ledger" name="test_controlled_crash_before_and_after_commit" time="0.035" /><testcase classname="tests.unit.test_processor_ledger" name="test_controlled_reversal_idempotency" time="0.039" /><testcase classname="tests.unit.test_protocol" name="test_canonical_payload_and_hash_ignores_transport_fields" time="0.002" /><testcase classname="tests.unit.test_protocol" name="test_reject_invalid_amounts_and_currencies" time="0.002" /><testcase classname="tests.unit.test_protocol" name="test_reject_self_transfer_and_bad_ids" time="0.001" /><testcase classname="tests.unit.test_protocol" name="test_state_and_version_transitions" time="0.002" /><testcase classname="tests.unit.test_protocol" name="test_canonical_op_id_deterministic_across_merchants" time="0.004" /></testsuite></testsuites>

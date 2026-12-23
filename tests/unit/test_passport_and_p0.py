@@ -77,6 +77,8 @@ def test_payment_passport_build_verify_and_tamper_cli(tmp_path: Path):
 
 
 def test_gateway_unavailable_blast_radius_and_csv_validation(tmp_path: Path):
+    from backend.common.config import ServiceConfig
+    op_hdr = {"X-Operator-Token": ServiceConfig().operator_token}
     gw = create_gateway_app(db_path=str(tmp_path / "gw.db"), enable_worker=False)
     client = TestClient(gw)
 
@@ -87,15 +89,16 @@ def test_gateway_unavailable_blast_radius_and_csv_validation(tmp_path: Path):
     assert br.json()["balance_discrepancy_minor"] is None
 
     # CSV validation errors must return HTTP 400 (not 500)
-    r_empty = client.post("/api/reconcile/csv", json={"csv_text": ""})
+    r_empty = client.post("/api/reconcile/csv", json={"csv_text": ""}, headers=op_hdr)
     assert r_empty.status_code == 400
 
-    r_cols = client.post("/api/reconcile/csv", json={"csv_text": "canonical_op_id,amount\nop_1,100\n"})
+    r_cols = client.post("/api/reconcile/csv", json={"csv_text": "canonical_op_id,amount\nop_1,100\n"}, headers=op_hdr)
     assert r_cols.status_code == 400
 
     r_bad_amt = client.post(
         "/api/reconcile/csv",
         json={"csv_text": "canonical_op_id,payer_id,payee_id,amount,status\nop_1,acc_alice,acc_bob,not_int,CONFIRMED\n"},
+        headers=op_hdr,
     )
     assert r_bad_amt.status_code == 400
 

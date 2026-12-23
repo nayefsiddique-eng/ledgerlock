@@ -26,7 +26,7 @@ import httpx
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from backend.common.config import DEFAULT_SEED_ACCOUNTS
+from backend.common.config import DEFAULT_SEED_ACCOUNTS, ensure_local_tokens_in_env
 from backend.common.oracle import evaluate_oracle
 from backend.common.protocol import utc_now_iso
 
@@ -174,14 +174,13 @@ def derive_metrics_from_persisted(
         if int(je["delta"]) < 0:
             dec = dec_by_op.get(je["canonical_op_id"])
             if dec:
-                base_key = dec["idempotency_key"].split("-attempt")[0]
-                debits_by_logical.setdefault((dec["payer_id"], base_key), []).append(abs(int(je["delta"])))
+                debits_by_logical.setdefault((dec["payer_id"], dec["idempotency_key"]), []).append(abs(int(je["delta"])))
 
     duplicate_effects_count = sum(max(0, len(amts) - 1) for amts in debits_by_logical.values())
     duplicate_effects_amount = sum(sum(amts[1:]) for amts in debits_by_logical.values() if len(amts) > 1)
 
     # Derive lost & unresolved requests from persisted records vs HTTP-verified accepted_keys
-    persisted_base_keys = {(d["payer_id"], d["idempotency_key"].split("-attempt")[0]) for d in decisions}
+    persisted_base_keys = {(d["payer_id"], d["idempotency_key"]) for d in decisions}
     lost_accepted = sum(1 for k in accepted_keys if k not in persisted_base_keys)
 
     all_projs = req_a + req_b
@@ -251,18 +250,25 @@ def derive_metrics_from_persisted(
 
 def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     op_rows: list[dict[str, Any]] = []
+    op_tok, svc_tok = ensure_local_tokens_in_env()
+    op_hdr = {"X-Operator-Token": op_tok}
+    svc_hdr = {"X-Service-Token": svc_tok}
 
-    # --- 1. EQUIVALENT-TOPOLOGY NAIVE BASELINE (Naive Merchant A/B -> Processor, 2-hop HTTP) ---
+    # --- 1. EQUIVALENT-TOPOLOGY NAIVE BASELINE (Naive Merchant A/B -> Naive Processor, 2-hop HTTP) ---
     n_ports = {"proc": 19100, "ma": 19101, "mb": 19102}
     n_urls = {k: f"http://127.0.0.1:{p}" for k, p in n_ports.items()}
-    n_env = {"PROCESSOR_URL": n_urls["proc"]}
-    n_proc = spawn_uvicorn("backend.processor.app:app", n_ports["proc"], {**n_env, "PROCESSOR_DB_PATH": str(tmp_dir / f"naive_proc_{seed}.db")})
+    n_env = {
+        "PROCESSOR_URL": n_urls["proc"],
+        "LEDGERLOCK_OPERATOR_TOKEN": op_tok,
+        "LEDGERLOCK_SERVICE_TOKEN": svc_tok,
+    }
+    n_proc = spawn_uvicorn("backend.processor.app:app", n_ports["proc"], {**n_env, "PROCESSOR_DB_PATH": str(tmp_dir / f"naive_proc_{seed}.db"), "PROCESSOR_NAIVE_NO_IDEMPOTENCY": "1"})
     n_ma = spawn_uvicorn("backend.merchant.naive_app:app", n_ports["ma"], {**n_env, "MERCHANT_ID": "naive_merchant_a"})
     n_mb = spawn_uvicorn("backend.merchant.naive_app:app", n_ports["mb"], {**n_env, "MERCHANT_ID": "naive_merchant_b"})
 
     try:
         with httpx.Client(timeout=5.0) as client:
-            client.post(f"{n_urls['proc']}/seed", json={"accounts": DEFAULT_SEED_ACCOUNTS, "reset": True}).raise_for_status()
+            client.post(f"{n_urls['proc']}/seed", json={"accounts": DEFAULT_SEED_ACCOUNTS, "reset": True}, headers=svc_hdr).raise_for_status()
             n_acc_lat: list[float] = []
             n_set_lat: list[float] = []
             n_accepted: set[tuple[str, str]] = set()
@@ -334,6 +340,8 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
         "MERCHANT_B_URL": urls["mb"],
         "GATEWAY_URL": urls["gw"],
         "RECONCILE_INTERVAL_SEC": "60.0",
+        "LEDGERLOCK_OPERATOR_TOKEN": op_tok,
+        "LEDGERLOCK_SERVICE_TOKEN": svc_tok,
     }
     p_proc = spawn_uvicorn("backend.processor.app:app", ports["proc"], {**common_env, "PROCESSOR_DB_PATH": str(tmp_dir / f"ll_proc_{seed}.db")})
     ma_proc = spawn_uvicorn("backend.merchant.app:app", ports["ma"], {**common_env, "MERCHANT_ID": "merchant_a", "MERCHANT_DB_PATH": str(tmp_dir / f"ll_ma_{seed}.db")})
@@ -342,7 +350,7 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
 
     try:
         with httpx.Client(timeout=5.0) as client:
-            client.post(f"{urls['gw']}/api/chaos/reset").raise_for_status()
+            client.post(f"{urls['gw']}/api/chaos/reset", headers=op_hdr).raise_for_status()
             l_acc_lat: list[float] = []
             l_set_lat: list[float] = []
             l_accepted: set[tuple[str, str]] = set()
@@ -357,18 +365,19 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
                 other_url = urls["mb"] if op.merchant == "merchant_a" else urls["ma"]
 
                 if op.fault_mode == "PARTITION_SEND":
-                    client.post(f"{m_url}/faults", json={"partition_send": True}).raise_for_status()
+                    client.post(f"{m_url}/faults", json={"partition_send": True}, headers=svc_hdr).raise_for_status()
                     assert client.get(f"{m_url}/faults").json()["partition_send"] is True
                     dec_before = len(client.get(f"{urls['proc']}/decisions").json()["decisions"])
                     t0 = time.perf_counter()
                     r = client.post(f"{m_url}/payments", json={
                         "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
                         "currency": "FNR", "idempotency_key": op.logical_key,
-                    })
+                    }, headers=svc_hdr)
                     acc_dt = round((time.perf_counter() - t0) * 1000, 3)
                     dec_after = len(client.get(f"{urls['proc']}/decisions").json()["decisions"])
-                    l_part_auth_during += (dec_after - dec_before)
-                    client.post(f"{m_url}/faults", json={"partition_send": False}).raise_for_status()
+                    n_del = dec_after - dec_before
+                    l_part_auth_during += n_del
+                    client.post(f"{m_url}/faults", json={"partition_send": False}, headers=svc_hdr).raise_for_status()
                     proj = r.json()
                     if r.status_code in (200, 202):
                         l_accepted.add((op.payer_id, op.logical_key))
@@ -379,13 +388,13 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
                     continue
 
                 if op.fault_mode == "LOST_ACK_RETRY":
-                    client.post(f"{m_url}/faults", json={"drop_next_ack": True}).raise_for_status()
+                    client.post(f"{m_url}/faults", json={"drop_next_ack": True}, headers=svc_hdr).raise_for_status()
 
                 t0 = time.perf_counter()
                 r = client.post(f"{m_url}/payments", json={
                     "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
                     "currency": "FNR", "idempotency_key": op.logical_key,
-                })
+                }, headers=svc_hdr)
                 dt = round((time.perf_counter() - t0) * 1000, 3)
                 proj = r.json()
                 if r.status_code in (200, 202):
@@ -394,7 +403,7 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
                     client.post(f"{other_url}/payments", json={
                         "payer_id": op.payer_id, "payee_id": op.payee_id, "amount": op.amount,
                         "currency": "FNR", "idempotency_key": op.logical_key,
-                    })
+                    }, headers=svc_hdr)
                 l_acc_lat.append(dt)
                 if proj["status"] in ("CONFIRMED", "FAILED", "REVERSED"):
                     l_set_lat.append(dt)
@@ -404,9 +413,9 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
 
             # Recovery phase
             t_rec_0 = time.perf_counter()
-            client.post(f"{urls['ma']}/outbox/retry").raise_for_status()
-            client.post(f"{urls['mb']}/outbox/retry").raise_for_status()
-            client.post(f"{urls['gw']}/api/reconcile").raise_for_status()
+            client.post(f"{urls['ma']}/outbox/retry", headers=svc_hdr).raise_for_status()
+            client.post(f"{urls['mb']}/outbox/retry", headers=svc_hdr).raise_for_status()
+            client.post(f"{urls['gw']}/api/reconcile", headers=op_hdr).raise_for_status()
 
             for mu, rid, t_start in part_req_ids + lost_ack_reqs:
                 st = client.get(f"{mu}/requests/{rid}").json()["status"]
@@ -419,7 +428,7 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
                 "merchant_id": "merchant_a",
                 "observed": {"canonical_op_id": first_dec["canonical_op_id"], "amount": 99999, "status": "CONFIRMED"},
                 "reason": "Benchmark intentional contradiction probe",
-            }).raise_for_status()
+            }, headers=op_hdr).raise_for_status()
             rec_sec = time.perf_counter() - t_rec_0
 
             part_recovered = sum(
@@ -468,7 +477,7 @@ def write_svg_plot(summaries: list[dict[str, Any]], out_path: Path) -> None:
 
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
   <rect width="100%" height="100%" fill="#0f172a" rx="8"/>
-  <text x="30" y="34" fill="#f8fafc" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="600">Equivalent-Topology HTTP Benchmark: LEDGERLOCK vs Naive Baseline (3 Seeds x 50 Ops)</text>
+  <text x="30" y="34" fill="#f8fafc" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="600">Equivalent-Topology HTTP Benchmark: LEDGERLOCK vs Naive Baseline (5 Seeds x 50 Ops)</text>
   <rect x="520" y="20" width="14" height="14" fill="#ef4444" rx="2"/><text x="540" y="32" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="12">Naive Baseline</text>
   <rect x="640" y="20" width="14" height="14" fill="#3b82f6" rx="2"/><text x="660" y="32" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="12">LEDGERLOCK</text>
   <line x1="60" y1="220" x2="720" y2="220" stroke="#334155" stroke-width="1"/>
@@ -479,7 +488,7 @@ def write_svg_plot(summaries: list[dict[str, Any]], out_path: Path) -> None:
 
 
 def main() -> None:
-    seeds = [42, 101, 202]
+    seeds = [42, 101, 202, 303, 404]
     n_ops = 50
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
     RUNS_DIR.mkdir(parents=True, exist_ok=True)

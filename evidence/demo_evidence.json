@@ -1,6 +1,6 @@
 {
   "seed": 42,
-  "elapsed_sec": 71.362,
+  "elapsed_sec": 73.342,
   "phases": [
     {
       "phase": "1_clean_seed",
@@ -20,7 +20,7 @@
       "phase": "2_normal_and_cross_merchant_replay",
       "data": {
         "merchant_a": {
-          "merchant_req_id": "mreq_merchant_a_fbfa80080aba",
+          "merchant_req_id": "mreq_merchant_a_04c1a0ea004c",
           "payer_id": "acc_alice",
           "payee_id": "acc_merch_a",
           "amount": 2500,
@@ -33,11 +33,11 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T14:18:49.504354Z",
-          "updated_at": "2026-12-23T14:18:49.527227Z"
+          "created_at": "2026-12-23T18:38:41.403698Z",
+          "updated_at": "2026-12-23T18:38:41.564764Z"
         },
         "merchant_b_replay": {
-          "merchant_req_id": "mreq_merchant_b_a3fd4c3d0390",
+          "merchant_req_id": "mreq_merchant_b_ee289b7b5ff8",
           "payer_id": "acc_alice",
           "payee_id": "acc_merch_a",
           "amount": 2500,
@@ -50,8 +50,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T14:18:50.184600Z",
-          "updated_at": "2026-12-23T14:18:50.203603Z"
+          "created_at": "2026-12-23T18:38:43.088386Z",
+          "updated_at": "2026-12-23T18:38:43.217021Z"
         }
       },
       "oracle_passed": true,
@@ -84,7 +84,7 @@
       "phase": "4_concurrent_overspend_guard",
       "data": {
         "merchant_a": {
-          "merchant_req_id": "mreq_merchant_a_da1789f41c17",
+          "merchant_req_id": "mreq_merchant_a_288221adf59e",
           "payer_id": "acc_bob",
           "payee_id": "acc_merch_b",
           "amount": 35000,
@@ -97,11 +97,11 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T14:18:54.490654Z",
-          "updated_at": "2026-12-23T14:18:57.728877Z"
+          "created_at": "2026-12-23T18:38:52.537610Z",
+          "updated_at": "2026-12-23T18:38:52.566743Z"
         },
         "merchant_b": {
-          "merchant_req_id": "mreq_merchant_b_2f076ab6ae8f",
+          "merchant_req_id": "mreq_merchant_b_3f32456a7eb3",
           "payer_id": "acc_bob",
           "payee_id": "acc_merch_b",
           "amount": 35000,
@@ -114,8 +114,8 @@
           "status": "FAILED",
           "decision_version": 1,
           "decline_reason": "INSUFFICIENT_FUNDS (balance=15000, required=35000)",
-          "created_at": "2026-12-23T14:18:54.476542Z",
-          "updated_at": "2026-12-23T14:18:57.683975Z"
+          "created_at": "2026-12-23T18:38:52.563096Z",
+          "updated_at": "2026-12-23T18:38:52.582931Z"
         }
       },
       "oracle_passed": true,
@@ -132,7 +132,7 @@
       "data": {
         "initial_status": "PENDING",
         "recovered": {
-          "merchant_req_id": "mreq_merchant_a_7ff594c6c315",
+          "merchant_req_id": "mreq_merchant_a_2bc041008ae0",
           "payer_id": "acc_carol",
           "payee_id": "acc_merch_a",
           "amount": 3000,
@@ -145,8 +145,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T14:19:02.789074Z",
-          "updated_at": "2026-12-23T14:19:06.047022Z"
+          "created_at": "2026-12-23T18:38:58.493782Z",
+          "updated_at": "2026-12-23T18:39:01.612142Z"
         }
       },
       "oracle_passed": true,
@@ -179,7 +179,7 @@
       "phase": "7_controlled_reversal_and_stale_replay",
       "data": {
         "reversal": {
-          "merchant_req_id": "mreq_merchant_a_7d0456cee1ed",
+          "merchant_req_id": "mreq_merchant_a_566b79c0c2c0",
           "payer_id": "acc_alice",
           "payee_id": "acc_merch_a",
           "amount": 2500,
@@ -192,8 +192,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T14:19:15.325052Z",
-          "updated_at": "2026-12-23T14:19:16.777981Z"
+          "created_at": "2026-12-23T18:39:13.997323Z",
+          "updated_at": "2026-12-23T18:39:14.021895Z"
         },
         "stale_replay": {
           "outcome": "DEDUPED",
@@ -213,9 +213,9 @@
       "phase": "8_real_processor_crash_restart",
       "data": {
         "pids": [
-          9228,
-          3840,
-          7820
+          6492,
+          3656,
+          3508
         ],
         "before_commit_op": "CONFIRMED",
         "after_commit_op": "CONFIRMED"
@@ -233,7 +233,7 @@
       "phase": "9_contradiction_classification_and_tamper_detection",
       "data": {
         "staged": {
-          "stage_id": "stg_148cc8618972",
+          "stage_id": "stg_1c10d2e02ce7",
           "observed": {
             "canonical_op_id": "op_758141c12d01a171c403588c",
             "amount": 99999,
@@ -242,12 +242,15 @@
           "reason": "Contradictory external observation injected without preclassified label"
         },
         "tamper_test": {
-          "note": "Non-destructive tamper test executed on an in-memory copy of audit events.",
+          "note": "Non-destructive tamper and suffix-truncation tests executed on in-memory copies. Local checkpoints cannot protect against an attacker controlling every local storage location.",
           "original_valid": true,
           "original_count": 9,
           "tampered_valid": false,
           "first_failing_sequence": 2,
-          "reason": "event_hash mismatch at sequence 2 (tampered content)"
+          "reason": "event_hash mismatch at sequence 2 (tampered content)",
+          "truncated_valid": false,
+          "truncated_completeness_verified": false,
+          "truncated_reason": "Audit log truncated (suffix deletion): checkpoint expects at least 9 events, found 8"
         }
       },
       "oracle_passed": true,

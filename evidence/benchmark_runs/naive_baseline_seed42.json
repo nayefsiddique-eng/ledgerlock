@@ -6,13 +6,13 @@
   "accepted_ops": 50,
   "completed_terminal_ops": 44,
   "incomplete_ops": 6,
-  "elapsed_sec": 1.0324,
+  "elapsed_sec": 2.8327,
   "recovery_time_sec": 0.0,
-  "throughput_ops_sec": 42.62,
-  "acceptance_p50_ms": 14.616,
-  "acceptance_p95_ms": 42.919,
-  "p50_latency_ms": 14.943,
-  "p95_latency_ms": 44.388,
+  "throughput_ops_sec": 15.53,
+  "acceptance_p50_ms": 30.864,
+  "acceptance_p95_ms": 109.894,
+  "p50_latency_ms": 32.514,
+  "p95_latency_ms": 122.03,
   "duplicate_effects_count": 8,
   "duplicate_effects_amount": 2869,
   "lost_accepted_requests": 6,
@@ -25,6 +25,6 @@
   "partition_accepted": 6,
   "partition_authorized_during_partition": 0,
   "partition_recovered_after": 0,
-  "oracle_passed": true,
-  "oracle_violations_count": 0
+  "oracle_passed": false,
+  "oracle_violations_count": 16
 }

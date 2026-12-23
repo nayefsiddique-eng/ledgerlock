@@ -1,7 +1,11 @@
 acceptance_p50_ms,acceptance_p95_ms,accepted_ops,balance_abs_error_minor,balance_discrepancy_accounts,benchmark_type,completed_terminal_ops,conservation_violations,duplicate_effects_amount,duplicate_effects_count,elapsed_sec,engine,incomplete_ops,intentional_review_cases,logical_ops,lost_accepted_requests,negative_balance_violations,oracle_passed,oracle_violations_count,p50_latency_ms,p95_latency_ms,partition_accepted,partition_authorized_during_partition,partition_recovered_after,recovery_time_sec,seed,throughput_ops_sec,unresolved_pending_ops
-14.616,42.919,50,3216,5,distributed_end_to_end_http_equivalent_topology,44,0,2869,8,1.0324,naive_baseline,6,0,50,6,0,True,0,14.943,44.388,6,0,0,0.0,42,42.62,6
-25.349,816.971,50,0,0,distributed_end_to_end_http_equivalent_topology,50,0,0,0,10.5448,ledgerlock,0,1,50,0,0,True,0,28.395,6638.775,6,0,6,1.1338,42,4.74,0
-15.466,40.474,50,6436,5,distributed_end_to_end_http_equivalent_topology,47,0,3887,13,1.1425,naive_baseline,3,0,50,3,0,True,0,15.579,40.736,3,0,0,0.0,101,41.14,3
-19.37,34.619,50,0,0,distributed_end_to_end_http_equivalent_topology,50,0,0,0,2.3621,ledgerlock,0,1,50,0,0,True,0,19.56,950.258,3,0,3,1.1049,101,21.17,0
-65.862,226.844,50,2040,5,distributed_end_to_end_http_equivalent_topology,46,0,2032,6,4.3834,naive_baseline,4,0,50,4,0,True,0,68.153,229.359,4,0,0,0.0,202,10.49,4
-27.303,108.256,50,0,0,distributed_end_to_end_http_equivalent_topology,50,0,0,0,4.0379,ledgerlock,0,1,50,0,0,True,0,28.154,1984.559,4,0,4,1.4138,202,12.38,0
+30.864,109.894,50,3216,5,distributed_end_to_end_http_equivalent_topology,44,0,2869,8,2.8327,naive_baseline,6,0,50,6,0,False,16,32.514,122.03,6,0,0,0.0,42,15.53,6
+19.512,28.935,50,0,0,distributed_end_to_end_http_equivalent_topology,50,0,0,0,1.5652,ledgerlock,0,1,50,0,0,True,0,20.487,1147.389,6,0,6,0.3567,42,31.94,0
+14.605,40.704,50,6436,5,distributed_end_to_end_http_equivalent_topology,47,0,3887,13,1.0548,naive_baseline,3,0,50,3,0,False,26,14.789,40.874,3,0,0,0.0,101,44.56,3
+19.559,31.696,50,0,0,distributed_end_to_end_http_equivalent_topology,50,0,0,0,1.6538,ledgerlock,0,1,50,0,0,True,0,19.828,998.716,3,0,3,0.3943,101,30.23,0
+14.76,40.129,50,2692,5,distributed_end_to_end_http_equivalent_topology,46,0,2358,7,0.9773,naive_baseline,4,0,50,4,0,False,14,15.405,40.535,4,0,0,0.0,202,47.07,4
+17.764,27.42,50,0,0,distributed_end_to_end_http_equivalent_topology,50,0,0,0,1.4308,ledgerlock,0,1,50,0,0,True,0,17.967,870.743,4,0,4,0.3522,202,34.95,0
+15.547,37.773,50,6216,4,distributed_end_to_end_http_equivalent_topology,49,0,3400,10,1.0035,naive_baseline,1,0,50,1,0,False,20,15.566,37.8,1,0,0,0.0,303,48.83,1
+18.628,31.763,50,0,0,distributed_end_to_end_http_equivalent_topology,50,0,0,0,1.4514,ledgerlock,0,1,50,0,0,True,0,18.84,773.235,1,0,1,0.3051,303,34.45,0
+14.114,33.09,50,4560,5,distributed_end_to_end_http_equivalent_topology,46,0,2325,9,0.9217,naive_baseline,4,0,50,4,0,False,18,14.252,33.699,4,0,0,0.0,404,49.91,4
+18.035,28.483,50,0,0,distributed_end_to_end_http_equivalent_topology,50,0,0,0,1.5121,ledgerlock,0,1,50,0,0,True,0,18.52,923.17,4,0,4,0.3898,404,33.07,0

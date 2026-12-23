@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from backend.common.config import DEFAULT_SEED_ACCOUNTS
+from backend.common.config import DEFAULT_SEED_ACCOUNTS, ensure_local_tokens_in_env
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -86,12 +86,17 @@ def cluster(tmp_path: Path):
         "gateway": get_free_port(),
     }
     base_urls = {k: f"http://127.0.0.1:{p}" for k, p in ports.items()}
+    op_tok, svc_tok = ensure_local_tokens_in_env()
+    op_hdr = {"X-Operator-Token": op_tok}
+    svc_hdr = {"X-Service-Token": svc_tok}
     common_urls = {
         "PROCESSOR_URL": base_urls["processor"],
         "MERCHANT_A_URL": base_urls["merchant_a"],
         "MERCHANT_B_URL": base_urls["merchant_b"],
         "GATEWAY_URL": base_urls["gateway"],
         "RECONCILE_INTERVAL_SEC": "60.0",
+        "LEDGERLOCK_OPERATOR_TOKEN": op_tok,
+        "LEDGERLOCK_SERVICE_TOKEN": svc_tok,
     }
 
     p_proc = spawn_service(
@@ -135,8 +140,8 @@ def cluster(tmp_path: Path):
     }
 
     try:
-        httpx.post(f"{base_urls['gateway']}/api/chaos/reset", timeout=15.0).raise_for_status()
-        yield {"urls": base_urls, "ports": ports, "procs": procs, "common_urls": common_urls, "tmp_path": tmp_path}
+        httpx.post(f"{base_urls['gateway']}/api/chaos/reset", headers=op_hdr, timeout=15.0).raise_for_status()
+        yield {"urls": base_urls, "ports": ports, "procs": procs, "common_urls": common_urls, "tmp_path": tmp_path, "op_hdr": op_hdr, "svc_hdr": svc_hdr}
     finally:
         for pr in procs.values():
             kill_proc(pr)
@@ -152,6 +157,7 @@ def assert_oracle_clean(gw_url: str) -> dict:
 
 def test_cross_merchant_replay_conflict_and_concurrent_overspend(cluster):
     urls = cluster["urls"]
+    svc_hdr = cluster["svc_hdr"]
     # 1. Normal payment on Merchant A + identical replay on Merchant B
     r1 = httpx.post(
         f"{urls['merchant_a']}/payments",
@@ -162,6 +168,7 @@ def test_cross_merchant_replay_conflict_and_concurrent_overspend(cluster):
             "currency": "FNR",
             "idempotency_key": "int-cross-1",
         },
+        headers=svc_hdr,
         timeout=5.0,
     )
     assert r1.status_code == 200
@@ -176,6 +183,7 @@ def test_cross_merchant_replay_conflict_and_concurrent_overspend(cluster):
             "currency": "FNR",
             "idempotency_key": "int-cross-1",
         },
+        headers=svc_hdr,
         timeout=5.0,
     )
     assert r2.status_code == 200
@@ -191,6 +199,7 @@ def test_cross_merchant_replay_conflict_and_concurrent_overspend(cluster):
             "currency": "FNR",
             "idempotency_key": "int-cross-1",
         },
+        headers=svc_hdr,
         timeout=5.0,
     )
     assert r_conflict.status_code == 409
@@ -206,6 +215,7 @@ def test_cross_merchant_replay_conflict_and_concurrent_overspend(cluster):
                 "currency": "FNR",
                 "idempotency_key": key,
             },
+            headers=svc_hdr,
             timeout=5.0,
         )
 
@@ -225,9 +235,11 @@ def test_cross_merchant_replay_conflict_and_concurrent_overspend(cluster):
 def test_lost_ack_reconciliation_and_real_process_restart(cluster):
     urls = cluster["urls"]
     procs = cluster["procs"]
+    op_hdr = cluster["op_hdr"]
+    svc_hdr = cluster["svc_hdr"]
 
     # 1. Lost ACK: Processor commits, Merchant A stays PENDING, Reconciler resolves via HTTP
-    httpx.post(f"{urls['merchant_a']}/faults", json={"drop_next_ack": True}, timeout=5.0).raise_for_status()
+    httpx.post(f"{urls['merchant_a']}/faults", json={"drop_next_ack": True}, headers=svc_hdr, timeout=5.0).raise_for_status()
     r_lost = httpx.post(
         f"{urls['merchant_a']}/payments",
         json={
@@ -237,12 +249,13 @@ def test_lost_ack_reconciliation_and_real_process_restart(cluster):
             "currency": "FNR",
             "idempotency_key": "int-lost-ack",
         },
+        headers=svc_hdr,
         timeout=5.0,
     )
     assert r_lost.status_code == 202
     assert r_lost.json()["status"] == "PENDING"
     # Prevent outbox_worker from retrying before Reconciler runs so Reconciler deterministically resolves ACK_LOST
-    httpx.post(f"{urls['merchant_a']}/faults", json={"partition_send": True}, timeout=5.0).raise_for_status()
+    httpx.post(f"{urls['merchant_a']}/faults", json={"partition_send": True}, headers=svc_hdr, timeout=5.0).raise_for_status()
     op_id = r_lost.json()["canonical_op_id"]
 
     # Processor already confirmed it
@@ -250,18 +263,18 @@ def test_lost_ack_reconciliation_and_real_process_restart(cluster):
     assert dec["status"] == "CONFIRMED"
 
     # Reconciler resolves via HTTP
-    rec = httpx.post(f"{urls['gateway']}/api/reconcile", timeout=5.0).json()
-    httpx.post(f"{urls['merchant_a']}/faults", json={"partition_send": False}, timeout=5.0).raise_for_status()
+    rec = httpx.post(f"{urls['gateway']}/api/reconcile", headers=op_hdr, timeout=5.0).json()
+    httpx.post(f"{urls['merchant_a']}/faults", json={"partition_send": False}, headers=svc_hdr, timeout=5.0).raise_for_status()
     assert rec["auto_resolved_count"] >= 1, f"Expected auto_resolved_count >= 1, got rec={rec}"
     proj_after = httpx.get(f"{urls['merchant_a']}/requests/{r_lost.json()['merchant_req_id']}", timeout=5.0).json()
     assert proj_after["status"] == "CONFIRMED"
 
     # Repeat reconciliation must not duplicate cases
-    rec2 = httpx.post(f"{urls['gateway']}/api/reconcile", timeout=5.0).json()
+    rec2 = httpx.post(f"{urls['gateway']}/api/reconcile", headers=op_hdr, timeout=5.0).json()
     assert rec2["cases_total"] == rec["cases_total"]
 
     # 2. Partition Merchant A, accept payment durably, KILL & RESTART Merchant A process!
-    httpx.post(f"{urls['merchant_a']}/faults", json={"partition_send": True}, timeout=5.0).raise_for_status()
+    httpx.post(f"{urls['merchant_a']}/faults", json={"partition_send": True}, headers=svc_hdr, timeout=5.0).raise_for_status()
     r_part = httpx.post(
         f"{urls['merchant_a']}/payments",
         json={
@@ -271,6 +284,7 @@ def test_lost_ack_reconciliation_and_real_process_restart(cluster):
             "currency": "FNR",
             "idempotency_key": "int-kill-restart",
         },
+        headers=svc_hdr,
         timeout=5.0,
     )
     assert r_part.status_code == 202
@@ -311,6 +325,7 @@ def test_lost_ack_reconciliation_and_real_process_restart(cluster):
             "observed": {"canonical_op_id": op_id, "amount": 99999, "status": "CONFIRMED"},
             "reason": "Contradictory amount observed on external feed",
         },
+        headers=op_hdr,
         timeout=5.0,
     ).json()
     assert stg["reconcile_summary"]["review_required_count"] >= 1
@@ -322,6 +337,8 @@ def test_lost_ack_reconciliation_and_real_process_restart(cluster):
 def test_real_processor_crash_before_and_after_commit_and_stale_replay(cluster):
     urls = cluster["urls"]
     procs = cluster["procs"]
+    op_hdr = cluster["op_hdr"]
+    svc_hdr = cluster["svc_hdr"]
 
     def restart_processor() -> int:
         time.sleep(0.4)
@@ -336,10 +353,11 @@ def test_real_processor_crash_before_and_after_commit_and_stale_replay(cluster):
     pid_0 = httpx.get(f"{urls['processor']}/health", timeout=5.0).json()["pid"]
 
     # 1. Real OS exit BEFORE_COMMIT
-    httpx.post(f"{urls['processor']}/faults", json={"crash_point": "REAL_EXIT_BEFORE_COMMIT"}, timeout=5.0).raise_for_status()
+    httpx.post(f"{urls['processor']}/faults", json={"crash_point": "REAL_EXIT_BEFORE_COMMIT"}, headers=svc_hdr, timeout=5.0).raise_for_status()
     r1 = httpx.post(
         f"{urls['merchant_a']}/payments",
         json={"payer_id": "acc_alice", "payee_id": "acc_merch_a", "amount": 2500, "currency": "FNR", "idempotency_key": "proc-crash-before"},
+        headers=svc_hdr,
         timeout=5.0,
     )
     assert r1.status_code == 202
@@ -358,10 +376,11 @@ def test_real_processor_crash_before_and_after_commit_and_stale_replay(cluster):
     assert p1["status"] == "CONFIRMED"
 
     # 2. Real OS exit AFTER_COMMIT_BEFORE_ACK
-    httpx.post(f"{urls['processor']}/faults", json={"crash_point": "REAL_EXIT_AFTER_COMMIT"}, timeout=5.0).raise_for_status()
+    httpx.post(f"{urls['processor']}/faults", json={"crash_point": "REAL_EXIT_AFTER_COMMIT"}, headers=svc_hdr, timeout=5.0).raise_for_status()
     r2 = httpx.post(
         f"{urls['merchant_a']}/payments",
         json={"payer_id": "acc_alice", "payee_id": "acc_merch_a", "amount": 3500, "currency": "FNR", "idempotency_key": "proc-crash-after"},
+        headers=svc_hdr,
         timeout=5.0,
     )
     assert r2.status_code == 202
@@ -374,7 +393,7 @@ def test_real_processor_crash_before_and_after_commit_and_stale_replay(cluster):
     assert dec2["status"] == "CONFIRMED"
 
     # Reconcile or outbox recovery completes without duplicate debit
-    httpx.post(f"{urls['gateway']}/api/reconcile", timeout=5.0).raise_for_status()
+    httpx.post(f"{urls['gateway']}/api/reconcile", headers=op_hdr, timeout=5.0).raise_for_status()
     p2 = httpx.get(f"{urls['merchant_a']}/requests/{r2.json()['merchant_req_id']}", timeout=5.0).json()
     assert p2["status"] == "CONFIRMED"
 
@@ -390,13 +409,14 @@ def test_real_processor_crash_before_and_after_commit_and_stale_replay(cluster):
             "original_op_id": r2.json()["canonical_op_id"],
             "idempotency_key": "proc-crash-after-rev",
         },
+        headers=svc_hdr,
         timeout=5.0,
     )
     assert rev.status_code == 200 and rev.json()["status"] == "CONFIRMED"
     # Sync v2 REVERSED to merchant_a
-    httpx.post(f"{urls['gateway']}/api/reconcile", timeout=5.0).raise_for_status()
+    httpx.post(f"{urls['gateway']}/api/reconcile", headers=op_hdr, timeout=5.0).raise_for_status()
 
-    stale_cb = httpx.post(f"{urls['merchant_a']}/callbacks/decision", json=dec2, timeout=5.0).json()
+    stale_cb = httpx.post(f"{urls['merchant_a']}/callbacks/decision", json=dec2, headers=svc_hdr, timeout=5.0).json()
     assert stale_cb["outcome"] in ("STALE_REJECTED", "DEDUPED")
     p2_after = httpx.get(f"{urls['merchant_a']}/requests/{r2.json()['merchant_req_id']}", timeout=5.0).json()
     assert p2_after["status"] == "REVERSED" and p2_after["decision_version"] == 2

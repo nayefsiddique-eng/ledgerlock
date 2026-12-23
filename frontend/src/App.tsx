@@ -999,14 +999,14 @@ export default function App() {
                     <div className="grid" style={{ gap: 14 }}>
                       <div className="grid grid-2">
                         <div className="panel" style={{ background: "var(--bg-canvas)" }}>
-                          <div className="kpi-label" style={{ marginBottom: 8 }}>Duplicate Financial Effects (150 Ops)</div>
+                          <div className="kpi-label" style={{ marginBottom: 8 }}>Duplicate Financial Effects ({benchData.data.aggregates.ledgerlock.total_logical_ops} Ops)</div>
                           <div style={{ fontSize: 11.5, marginBottom: 4 }}>Naive Baseline ({benchData.data.aggregates.naive_baseline.total_duplicate_effects})</div>
                           <div className="bar-track" style={{ marginBottom: 8 }}><div className="bar-fill" style={{ width: "100%", background: "var(--crimson)" }} /></div>
                           <div style={{ fontSize: 11.5, marginBottom: 4 }}>LEDGERLOCK ({benchData.data.aggregates.ledgerlock.total_duplicate_effects})</div>
                           <div className="bar-track"><div className="bar-fill" style={{ width: "2%", background: "var(--sage)" }} /></div>
                         </div>
                         <div className="panel" style={{ background: "var(--bg-canvas)" }}>
-                          <div className="kpi-label" style={{ marginBottom: 8 }}>Lost Durably Accepted Requests (150 Ops)</div>
+                          <div className="kpi-label" style={{ marginBottom: 8 }}>Lost Durably Accepted Requests ({benchData.data.aggregates.ledgerlock.total_logical_ops} Ops)</div>
                           <div style={{ fontSize: 11.5, marginBottom: 4 }}>Naive Baseline ({benchData.data.aggregates.naive_baseline.total_lost_accepted})</div>
                           <div className="bar-track" style={{ marginBottom: 8 }}><div className="bar-fill" style={{ width: "100%", background: "var(--crimson)" }} /></div>
                           <div style={{ fontSize: 11.5, marginBottom: 4 }}>LEDGERLOCK ({benchData.data.aggregates.ledgerlock.total_lost_accepted})</div>

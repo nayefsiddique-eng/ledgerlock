@@ -1,6 +1,6 @@
 {
   "seed": 42,
-  "elapsed_sec": 30.294,
+  "elapsed_sec": 25.224,
   "phases": [
     {
       "phase": "1_clean_seed",
@@ -20,7 +20,7 @@
       "phase": "2_normal_and_cross_merchant_replay",
       "data": {
         "merchant_a": {
-          "merchant_req_id": "mreq_merchant_a_cfa961f80287",
+          "merchant_req_id": "mreq_merchant_a_5a04dd5e571b",
           "payer_id": "acc_alice",
           "payee_id": "acc_merch_a",
           "amount": 2500,
@@ -33,11 +33,11 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T17:56:16.254706Z",
-          "updated_at": "2026-12-23T17:56:16.279853Z"
+          "created_at": "2026-12-23T20:26:25.213313Z",
+          "updated_at": "2026-12-23T20:26:25.238278Z"
         },
         "merchant_b_replay": {
-          "merchant_req_id": "mreq_merchant_b_3c1e6cece773",
+          "merchant_req_id": "mreq_merchant_b_d45206d7b660",
           "payer_id": "acc_alice",
           "payee_id": "acc_merch_a",
           "amount": 2500,
@@ -50,8 +50,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T17:56:16.945852Z",
-          "updated_at": "2026-12-23T17:56:16.970435Z"
+          "created_at": "2026-12-23T20:26:25.777024Z",
+          "updated_at": "2026-12-23T20:26:25.796866Z"
         }
       },
       "oracle_passed": true,
@@ -84,7 +84,7 @@
       "phase": "4_concurrent_overspend_guard",
       "data": {
         "merchant_a": {
-          "merchant_req_id": "mreq_merchant_a_50451078e837",
+          "merchant_req_id": "mreq_merchant_a_241fa83d6cce",
           "payer_id": "acc_bob",
           "payee_id": "acc_merch_b",
           "amount": 35000,
@@ -94,14 +94,14 @@
           "idempotency_key": "demo-42-conc-a",
           "payload_hash": "e6aee2c8a2d0b274a6ee4dcc31b64b14b6e0b4eaedac46e176909d60654c5d3a",
           "canonical_op_id": "op_46047b033a632b60843853c2",
-          "status": "CONFIRMED",
+          "status": "FAILED",
           "decision_version": 1,
-          "decline_reason": null,
-          "created_at": "2026-12-23T17:56:21.521910Z",
-          "updated_at": "2026-12-23T17:56:21.543878Z"
+          "decline_reason": "INSUFFICIENT_FUNDS (balance=15000, required=35000)",
+          "created_at": "2026-12-23T20:26:29.143657Z",
+          "updated_at": "2026-12-23T20:26:29.164720Z"
         },
         "merchant_b": {
-          "merchant_req_id": "mreq_merchant_b_8137b21f68da",
+          "merchant_req_id": "mreq_merchant_b_50e7773d5d33",
           "payer_id": "acc_bob",
           "payee_id": "acc_merch_b",
           "amount": 35000,
@@ -111,11 +111,11 @@
           "idempotency_key": "demo-42-conc-b",
           "payload_hash": "e6aee2c8a2d0b274a6ee4dcc31b64b14b6e0b4eaedac46e176909d60654c5d3a",
           "canonical_op_id": "op_54577fb166f873fd883c8886",
-          "status": "FAILED",
+          "status": "CONFIRMED",
           "decision_version": 1,
-          "decline_reason": "INSUFFICIENT_FUNDS (balance=15000, required=35000)",
-          "created_at": "2026-12-23T17:56:21.548301Z",
-          "updated_at": "2026-12-23T17:56:21.564121Z"
+          "decline_reason": null,
+          "created_at": "2026-12-23T20:26:29.125740Z",
+          "updated_at": "2026-12-23T20:26:29.148476Z"
         }
       },
       "oracle_passed": true,
@@ -132,7 +132,7 @@
       "data": {
         "initial_status": "PENDING",
         "recovered": {
-          "merchant_req_id": "mreq_merchant_a_780c071ab476",
+          "merchant_req_id": "mreq_merchant_a_96c51e41e8d4",
           "payer_id": "acc_carol",
           "payee_id": "acc_merch_a",
           "amount": 3000,
@@ -145,8 +145,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T17:56:24.441928Z",
-          "updated_at": "2026-12-23T17:56:27.538995Z"
+          "created_at": "2026-12-23T20:26:31.480428Z",
+          "updated_at": "2026-12-23T20:26:34.836773Z"
         }
       },
       "oracle_passed": true,
@@ -179,7 +179,7 @@
       "phase": "7_controlled_reversal_and_stale_replay",
       "data": {
         "reversal": {
-          "merchant_req_id": "mreq_merchant_a_5f8d4f00570a",
+          "merchant_req_id": "mreq_merchant_a_d1559784ad31",
           "payer_id": "acc_alice",
           "payee_id": "acc_merch_a",
           "amount": 2500,
@@ -192,8 +192,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T17:56:36.402319Z",
-          "updated_at": "2026-12-23T17:56:36.428886Z"
+          "created_at": "2026-12-23T20:26:42.585838Z",
+          "updated_at": "2026-12-23T20:26:42.604192Z"
         },
         "stale_replay": {
           "outcome": "DEDUPED",
@@ -213,7 +213,7 @@
       "phase": "9_contradiction_classification_and_tamper_detection",
       "data": {
         "staged": {
-          "stage_id": "stg_8bf55a9f53f1",
+          "stage_id": "stg_0204a7690726",
           "observed": {
             "canonical_op_id": "op_758141c12d01a171c403588c",
             "amount": 99999,
@@ -222,12 +222,15 @@
           "reason": "Contradictory external observation injected without preclassified label"
         },
         "tamper_test": {
-          "note": "Non-destructive tamper test executed on an in-memory copy of audit events.",
+          "note": "Non-destructive tamper and suffix-truncation tests executed on in-memory copies. Local checkpoints cannot protect against an attacker controlling every local storage location.",
           "original_valid": true,
           "original_count": 7,
           "tampered_valid": false,
           "first_failing_sequence": 2,
-          "reason": "event_hash mismatch at sequence 2 (tampered content)"
+          "reason": "event_hash mismatch at sequence 2 (tampered content)",
+          "truncated_valid": false,
+          "truncated_completeness_verified": false,
+          "truncated_reason": "Audit log truncated (suffix deletion): checkpoint expects at least 7 events, found 6"
         }
       },
       "oracle_passed": true,
