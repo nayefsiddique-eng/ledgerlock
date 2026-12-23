@@ -1,0 +1,9 @@
+flowchart LR
+  UI["React + Vite Console<br/>(6 Views)"] -->|HTTP REST| GW["Gateway & Reconciler<br/>:8105 (gateway.db)"]
+  GW -->|HTTP| MA["Merchant A<br/>:8101 (merchant_a.db)"]
+  GW -->|HTTP| MB["Merchant B<br/>:8102 (merchant_b.db)"]
+  GW -->|HTTP| PROC["Authoritative Processor<br/>:8100 (processor.db)"]
+  MA -->|At-least-once HTTP + Outbox| PROC
+  MB -->|At-least-once HTTP + Outbox| PROC
+  PROC -.->|Authoritative Decision| MA
+  PROC -.->|Authoritative Decision| MB

@@ -1,0 +1,7 @@
+balance_abs_error_minor,balance_discrepancy_accounts,conservation_violations,duplicate_effects_amount,duplicate_effects_count,elapsed_sec,engine,logical_ops,lost_accepted_requests,negative_balance_violations,oracle_passed,p50_latency_ms,p95_latency_ms,partition_accepted,partition_authorized,reconciled_count,seed,throughput_ops_sec,unresolved_at_horizon
+11120,5,0,5560,18,0.3191,naive_baseline,100,6,0,,2.278,6.224,6,0,,42,294.59,6
+0,0,0,0,0,0.6313,ledgerlock,100,0,0,True,5.624,9.675,6,6,16,42,158.39,0
+13264,5,0,6632,22,0.2342,naive_baseline,100,7,0,,2.042,4.822,7,0,,101,397.07,7
+0,0,0,0,0,0.7539,ledgerlock,100,0,0,True,4.995,9.276,7,7,20,101,132.64,0
+9438,5,0,4719,15,0.2563,naive_baseline,100,6,0,,2.165,5.098,6,0,,202,366.72,6
+0,0,0,0,0,0.5559,ledgerlock,100,0,0,True,5.201,7.546,6,6,17,202,179.89,0

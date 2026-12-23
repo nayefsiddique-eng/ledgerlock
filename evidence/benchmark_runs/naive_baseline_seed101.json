@@ -1,0 +1,19 @@
+{
+  "engine": "naive_baseline",
+  "seed": 101,
+  "logical_ops": 100,
+  "elapsed_sec": 0.2342,
+  "throughput_ops_sec": 397.07,
+  "p50_latency_ms": 2.042,
+  "p95_latency_ms": 4.822,
+  "duplicate_effects_count": 22,
+  "duplicate_effects_amount": 6632,
+  "lost_accepted_requests": 7,
+  "balance_discrepancy_accounts": 5,
+  "balance_abs_error_minor": 13264,
+  "unresolved_at_horizon": 7,
+  "conservation_violations": 0,
+  "negative_balance_violations": 0,
+  "partition_accepted": 7,
+  "partition_authorized": 0
+}

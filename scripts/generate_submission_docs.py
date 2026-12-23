@@ -1,0 +1,157 @@
+"""Generate submission PDF report and 7-slide PPTX presentation from verified evidence."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches, Pt
+from reportlab.lib.pagesizes import LETTER
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+ROOT = Path(__file__).resolve().parent.parent
+SUB_DIR = ROOT / "submission"
+EVIDENCE_DIR = ROOT / "evidence"
+
+
+def build_pdf() -> Path:
+    SUB_DIR.mkdir(parents=True, exist_ok=True)
+    pdf_path = SUB_DIR / "TECHNICAL_REPORT.pdf"
+    md_text = (ROOT / "docs" / "TECHNICAL_REPORT.md").read_text(encoding="utf-8")
+
+    doc = SimpleDocTemplate(str(pdf_path), pagesize=LETTER, title="LEDGERLOCK Technical Report")
+    styles = getSampleStyleSheet()
+    story = []
+    for line in md_text.splitlines():
+        line = line.strip()
+        if not line:
+            story.append(Spacer(1, 6))
+        elif line.startswith("# "):
+            story.append(Paragraph(line[2:], styles["Title"]))
+        elif line.startswith("## "):
+            story.append(Paragraph(line[3:], styles["Heading2"]))
+        elif line.startswith("- "):
+            story.append(Paragraph(f"&bull; {line[2:]}", styles["BodyText"]))
+        else:
+            story.append(Paragraph(line, styles["BodyText"]))
+    doc.build(story)
+    return pdf_path
+
+
+def build_pptx() -> Path:
+    SUB_DIR.mkdir(parents=True, exist_ok=True)
+    pptx_path = SUB_DIR / "LEDGERLOCK_Presentation.pptx"
+    bench = json.loads((EVIDENCE_DIR / "benchmark_summary.json").read_text(encoding="utf-8"))
+    naive = bench["aggregates"]["naive_baseline"]
+    ll = bench["aggregates"]["ledgerlock"]
+
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+
+    slides_spec = [
+        (
+            "LEDGERLOCK — Fault-Tolerant Distributed Payment Reconciliation",
+            [
+                "INVENTRA 2026 | Problem Statement PS-02 | Fictional Currency: FNR Minor Units",
+                "Thesis: A payment may be delivered >1 time, but its financial effect occurs AT MOST ONCE.",
+                "Separates durable local acceptance (Merchant Outbox) from authoritative settlement (Processor).",
+                "Evidence: 11/11 unit tests, 2/2 multi-process integration tests, 8/8 demo phases PASSED.",
+            ],
+        ),
+        (
+            "The Failure Narrative: Lost ACK & Retry Double-Debit",
+            [
+                "1. Client submits payment to Merchant A -> persisted locally in SQLite WAL outbox.",
+                "2. Processor commits debit/credit + journal atomically inside BEGIN IMMEDIATE.",
+                "3. Network drops ACK before Merchant A receives confirmation.",
+                "4. Naive systems retry with a new attempt ID -> double-debit! LEDGERLOCK dedupes by (payer_id, idempotency_key) and reconciles over HTTP.",
+            ],
+        ),
+        (
+            "Architecture: 4 Independent Processes, Separate SQLite WAL Stores",
+            [
+                "Processor (:8100, processor.db): Single-writer serialized ledger, double-entry journal, SHA-256 audit chain.",
+                "Merchant A (:8101, merchant_a.db) & Merchant B (:8102, merchant_b.db): Durable outbox + bounded backoff + inbox dedupe.",
+                "Gateway & Reconciler (:8105, gateway.db): HTTP-only cross-node reconciliation & Independent Oracle.",
+                "Strict separation: no shared mutable DB; partitioned merchants queue locally without approving.",
+            ],
+        ),
+        (
+            "Correctness & Recovery Protocol",
+            [
+                "Canonical SHA-256 payload hash over financial semantics only; HTTP 409 on conflicting key reuse.",
+                "Monotonic decision_version prevents reordered confirmations from resurrecting REVERSED payments.",
+                "Independent Oracle reconstructs expected balances from seed + unique confirmed payments & linked reversals.",
+                "Tamper-evident audit chain (prev_hash + event_hash) detects history edits on copy.",
+            ],
+        ),
+        (
+            "Live Chaos Lab & Guided Demo (Seed 42)",
+            [
+                "Verified in scripts/demo.py --seed 42 --start-cluster (37.08s):",
+                "  - Cross-merchant replay deduped; conflicting amount rejected (HTTP 409).",
+                "  - Concurrent Merchant A vs B overspend attempt -> 1 CONFIRMED, 1 FAILED.",
+                "  - Lost ACK -> Merchant PENDING vs Processor CONFIRMED -> Reconciler AUTO_RESOLVED.",
+                "  - Real OS process kill & restart preserves outbox; staged mismatch quarantined (REVIEW_REQUIRED).",
+            ],
+        ),
+        (
+            "Measured Paired Benchmark (3 Seeds x 100 Logical Ops = 300 Ops)",
+            [
+                f"Naive Baseline: {naive['total_duplicate_effects']} duplicate effects ({naive['total_duplicate_amount_minor']} FNR), "
+                f"{naive['total_lost_accepted']} lost requests, {naive['total_balance_abs_error_minor']} FNR balance error.",
+                f"LEDGERLOCK: {ll['total_duplicate_effects']} duplicate effects, {ll['total_lost_accepted']} lost requests, "
+                f"{ll['total_balance_abs_error_minor']} FNR balance error (0 conservation/negative violations).",
+                f"Honest Latency Trade-off: Avg p50/p95 {ll['avg_p50_latency_ms']}/{ll['avg_p95_latency_ms']} ms vs "
+                f"{naive['avg_p50_latency_ms']}/{naive['avg_p95_latency_ms']} ms.",
+            ],
+        ),
+        (
+            "Limitations, Trust Model & Conclusion",
+            [
+                "Single-processor SQLite WAL writer bottleneck; no cross-region replication or Byzantine tolerance.",
+                "Docker Compose manifest provided (compose.yaml) but UNVERIFIED locally (Docker unavailable on host).",
+                "Official PS-02 PDF not found locally; mapped against execution brief.",
+                "Conclusion: Provable at-most-once settlement with explainable HTTP reconciliation & zero silent money loss.",
+            ],
+        ),
+    ]
+
+    blank_layout = prs.slide_layouts[6]
+    for idx, (title, bullets) in enumerate(slides_spec, start=1):
+        slide = prs.slides.add_slide(blank_layout)
+        bg = slide.background.fill
+        bg.solid()
+        bg.fore_color.rgb = RGBColor(11, 17, 32)
+
+        tb = slide.shapes.add_textbox(Inches(0.8), Inches(0.6), Inches(11.7), Inches(1.1))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = f"{idx}. {title}"
+        p.font.size = Pt(28)
+        p.font.bold = True
+        p.font.color.rgb = RGBColor(147, 197, 253)
+
+        body = slide.shapes.add_textbox(Inches(0.9), Inches(1.9), Inches(11.5), Inches(4.8))
+        btf = body.text_frame
+        btf.word_wrap = True
+        for b_idx, line in enumerate(bullets):
+            bp = btf.paragraphs[0] if b_idx == 0 else btf.add_paragraph()
+            bp.text = f"• {line}"
+            bp.font.size = Pt(18)
+            bp.font.color.rgb = RGBColor(226, 232, 240)
+            bp.space_after = Pt(14)
+
+    prs.save(str(pptx_path))
+    return pptx_path
+
+
+if __name__ == "__main__":
+    p1 = build_pdf()
+    p2 = build_pptx()
+    print(f"Generated: {p1}")
+    print(f"Generated: {p2}")

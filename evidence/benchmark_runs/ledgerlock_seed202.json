@@ -1,0 +1,21 @@
+{
+  "engine": "ledgerlock",
+  "seed": 202,
+  "logical_ops": 100,
+  "elapsed_sec": 0.5559,
+  "throughput_ops_sec": 179.89,
+  "p50_latency_ms": 5.201,
+  "p95_latency_ms": 7.546,
+  "duplicate_effects_count": 0,
+  "duplicate_effects_amount": 0,
+  "lost_accepted_requests": 0,
+  "balance_discrepancy_accounts": 0,
+  "balance_abs_error_minor": 0,
+  "unresolved_at_horizon": 0,
+  "conservation_violations": 0,
+  "negative_balance_violations": 0,
+  "partition_accepted": 6,
+  "partition_authorized": 6,
+  "oracle_passed": true,
+  "reconciled_count": 17
+}

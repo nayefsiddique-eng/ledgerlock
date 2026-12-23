@@ -1,0 +1,19 @@
+sequenceDiagram
+  autonumber
+  participant C as Client / Judge
+  participant MA as Merchant A (SQLite WAL)
+  participant P as Processor (SQLite WAL)
+  participant R as HTTP Reconciler
+
+  C->>MA: POST /payments (key=K, amt=4000)
+  MA->>MA: BEGIN IMMEDIATE: insert request(PENDING) + outbox(PENDING)
+  MA->>P: POST /operations (payer, payee, amt, key=K)
+  P->>P: BEGIN IMMEDIATE: dedupe, debit/credit, journal, decision(CONFIRMED v1)
+  P--xMA: ACK dropped (Simulated AFTER_COMMIT_BEFORE_ACK)
+  MA-->>C: HTTP 202 PENDING (uncertainty visible)
+  R->>P: GET /decisions (HTTP)
+  R->>MA: GET /requests (HTTP)
+  Note over R: Classifies ACK_LOST (Merchant PENDING vs Processor CONFIRMED)
+  R->>MA: POST /callbacks/decision (CONFIRMED v1, payload_hash)
+  MA->>MA: BEGIN IMMEDIATE: inbox_dedupe + update projection(CONFIRMED v1)
+  R-->>R: Marks case AUTO_RESOLVED (idempotent on repeat)

@@ -1,0 +1,110 @@
+services:
+  processor:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["uvicorn", "backend.processor.app:app", "--host", "0.0.0.0", "--port", "8100"]
+    environment:
+      PROCESSOR_DB_PATH: /data/processor.db
+      LEDGERLOCK_DEMO_TOKEN: ${LEDGERLOCK_DEMO_TOKEN:-ledgerlock-local-demo-token}
+    volumes:
+      - processor_data:/data
+    ports:
+      - "127.0.0.1:8100:8100"
+    networks:
+      - ledgerlock_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  merchant_a:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["uvicorn", "backend.merchant.app:app", "--host", "0.0.0.0", "--port", "8101"]
+    environment:
+      MERCHANT_ID: merchant_a
+      MERCHANT_DB_PATH: /data/merchant_a.db
+      PROCESSOR_URL: http://processor:8100
+      LEDGERLOCK_DEMO_TOKEN: ${LEDGERLOCK_DEMO_TOKEN:-ledgerlock-local-demo-token}
+    volumes:
+      - merchant_a_data:/data
+    ports:
+      - "127.0.0.1:8101:8101"
+    depends_on:
+      processor:
+        condition: service_healthy
+    networks:
+      - ledgerlock_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8101/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  merchant_b:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["uvicorn", "backend.merchant.app:app", "--host", "0.0.0.0", "--port", "8102"]
+    environment:
+      MERCHANT_ID: merchant_b
+      MERCHANT_DB_PATH: /data/merchant_b.db
+      PROCESSOR_URL: http://processor:8100
+      LEDGERLOCK_DEMO_TOKEN: ${LEDGERLOCK_DEMO_TOKEN:-ledgerlock-local-demo-token}
+    volumes:
+      - merchant_b_data:/data
+    ports:
+      - "127.0.0.1:8102:8102"
+    depends_on:
+      processor:
+        condition: service_healthy
+    networks:
+      - ledgerlock_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8102/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    command: ["uvicorn", "backend.gateway.app:app", "--host", "0.0.0.0", "--port", "8105"]
+    environment:
+      GATEWAY_DB_PATH: /data/gateway.db
+      PROCESSOR_URL: http://processor:8100
+      MERCHANT_A_URL: http://merchant_a:8101
+      MERCHANT_B_URL: http://merchant_b:8102
+      LEDGERLOCK_DEMO_TOKEN: ${LEDGERLOCK_DEMO_TOKEN:-ledgerlock-local-demo-token}
+    volumes:
+      - gateway_data:/data
+    ports:
+      - "127.0.0.1:8105:8105"
+    depends_on:
+      processor:
+        condition: service_healthy
+      merchant_a:
+        condition: service_healthy
+      merchant_b:
+        condition: service_healthy
+    networks:
+      - ledgerlock_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8105/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  processor_data:
+  merchant_a_data:
+  merchant_b_data:
+  gateway_data:
+
+networks:
+  ledgerlock_net:
+    driver: bridge
