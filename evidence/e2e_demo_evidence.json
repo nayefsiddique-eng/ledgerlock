@@ -1,6 +1,6 @@
 {
   "seed": 42,
-  "elapsed_sec": 29.611,
+  "elapsed_sec": 28.964,
   "phases": [
     {
       "phase": "1_clean_seed",
@@ -20,7 +20,7 @@
       "phase": "2_normal_and_cross_merchant_replay",
       "data": {
         "merchant_a": {
-          "merchant_req_id": "mreq_merchant_a_5cbb0a7116cf",
+          "merchant_req_id": "mreq_merchant_a_26ad4b5b98fb",
           "payer_id": "acc_alice",
           "payee_id": "acc_merch_a",
           "amount": 2500,
@@ -33,11 +33,11 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T16:05:30.974597Z",
-          "updated_at": "2026-12-23T16:05:31.001629Z"
+          "created_at": "2026-12-23T17:38:11.669529Z",
+          "updated_at": "2026-12-23T17:38:11.689467Z"
         },
         "merchant_b_replay": {
-          "merchant_req_id": "mreq_merchant_b_24f9fbd58c03",
+          "merchant_req_id": "mreq_merchant_b_ea59f86cf4e5",
           "payer_id": "acc_alice",
           "payee_id": "acc_merch_a",
           "amount": 2500,
@@ -50,8 +50,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T16:05:31.616431Z",
-          "updated_at": "2026-12-23T16:05:31.635505Z"
+          "created_at": "2026-12-23T17:38:12.190435Z",
+          "updated_at": "2026-12-23T17:38:12.207790Z"
         }
       },
       "oracle_passed": true,
@@ -84,7 +84,7 @@
       "phase": "4_concurrent_overspend_guard",
       "data": {
         "merchant_a": {
-          "merchant_req_id": "mreq_merchant_a_14002f3f4f6b",
+          "merchant_req_id": "mreq_merchant_a_fabeb35e715f",
           "payer_id": "acc_bob",
           "payee_id": "acc_merch_b",
           "amount": 35000,
@@ -97,11 +97,11 @@
           "status": "FAILED",
           "decision_version": 1,
           "decline_reason": "INSUFFICIENT_FUNDS (balance=15000, required=35000)",
-          "created_at": "2026-12-23T16:05:36.039185Z",
-          "updated_at": "2026-12-23T16:05:36.063024Z"
+          "created_at": "2026-12-23T17:38:16.474319Z",
+          "updated_at": "2026-12-23T17:38:16.490664Z"
         },
         "merchant_b": {
-          "merchant_req_id": "mreq_merchant_b_d6b53ed3d118",
+          "merchant_req_id": "mreq_merchant_b_97d3d6866a71",
           "payer_id": "acc_bob",
           "payee_id": "acc_merch_b",
           "amount": 35000,
@@ -114,8 +114,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T16:05:36.040418Z",
-          "updated_at": "2026-12-23T16:05:36.058807Z"
+          "created_at": "2026-12-23T17:38:16.468780Z",
+          "updated_at": "2026-12-23T17:38:16.486894Z"
         }
       },
       "oracle_passed": true,
@@ -132,7 +132,7 @@
       "data": {
         "initial_status": "PENDING",
         "recovered": {
-          "merchant_req_id": "mreq_merchant_a_4d0a4e651822",
+          "merchant_req_id": "mreq_merchant_a_0eec3fa29546",
           "payer_id": "acc_carol",
           "payee_id": "acc_merch_a",
           "amount": 3000,
@@ -145,8 +145,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T16:05:38.942104Z",
-          "updated_at": "2026-12-23T16:05:42.371502Z"
+          "created_at": "2026-12-23T17:38:19.794198Z",
+          "updated_at": "2026-12-23T17:38:22.890970Z"
         }
       },
       "oracle_passed": true,
@@ -179,7 +179,7 @@
       "phase": "7_controlled_reversal_and_stale_replay",
       "data": {
         "reversal": {
-          "merchant_req_id": "mreq_merchant_a_b2b3c0d731c5",
+          "merchant_req_id": "mreq_merchant_a_f69225a4409d",
           "payer_id": "acc_alice",
           "payee_id": "acc_merch_a",
           "amount": 2500,
@@ -192,8 +192,8 @@
           "status": "CONFIRMED",
           "decision_version": 1,
           "decline_reason": null,
-          "created_at": "2026-12-23T16:05:50.883887Z",
-          "updated_at": "2026-12-23T16:05:50.899705Z"
+          "created_at": "2026-12-23T17:38:31.342924Z",
+          "updated_at": "2026-12-23T17:38:31.395263Z"
         },
         "stale_replay": {
           "outcome": "DEDUPED",
@@ -213,7 +213,7 @@
       "phase": "9_contradiction_classification_and_tamper_detection",
       "data": {
         "staged": {
-          "stage_id": "stg_c52343f42cab",
+          "stage_id": "stg_da75981c79f9",
           "observed": {
             "canonical_op_id": "op_758141c12d01a171c403588c",
             "amount": 99999,
