@@ -36,7 +36,11 @@ class ReconcilerStore(SQLiteStoreBase):
                     resolution_rationale TEXT,
                     first_seen_at TEXT NOT NULL,
                     last_seen_at TEXT NOT NULL,
-                    attempts INTEGER NOT NULL DEFAULT 1
+                    attempts INTEGER NOT NULL DEFAULT 1,
+                    priority TEXT NOT NULL DEFAULT 'MEDIUM',
+                    notes_json TEXT NOT NULL DEFAULT '[]',
+                    acknowledged_by TEXT,
+                    acknowledged_at TEXT
                 );
 
                 CREATE TABLE IF NOT EXISTS staged_observations (
@@ -59,6 +63,18 @@ class ReconcilerStore(SQLiteStoreBase):
                 );
                 """
             )
+            cols = {
+                r["name"]
+                for r in self._get_conn().execute("PRAGMA table_info(reconciliation_cases);").fetchall()
+            }
+            if "priority" not in cols:
+                self._get_conn().execute("ALTER TABLE reconciliation_cases ADD COLUMN priority TEXT NOT NULL DEFAULT 'MEDIUM';")
+            if "notes_json" not in cols:
+                self._get_conn().execute("ALTER TABLE reconciliation_cases ADD COLUMN notes_json TEXT NOT NULL DEFAULT '[]';")
+            if "acknowledged_by" not in cols:
+                self._get_conn().execute("ALTER TABLE reconciliation_cases ADD COLUMN acknowledged_by TEXT;")
+            if "acknowledged_at" not in cols:
+                self._get_conn().execute("ALTER TABLE reconciliation_cases ADD COLUMN acknowledged_at TEXT;")
 
     def reset(self) -> None:
         with self.write_tx() as conn:
@@ -212,11 +228,48 @@ class ReconcilerStore(SQLiteStoreBase):
                     (checkpoint_id, event_count, head_hash, now),
                 )
 
+    def add_case_note(
+        self,
+        case_id: str,
+        note: str,
+        *,
+        operator_name: str = "operator",
+        priority: Optional[str] = None,
+        acknowledge: bool = False,
+    ) -> Optional[dict[str, Any]]:
+        """Append an operator investigation note or acknowledgement without altering ledger state."""
+        now = utc_now_iso()
+        with self.write_tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM reconciliation_cases WHERE case_id = ?;", (case_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            notes = json.loads(row["notes_json"] or "[]")
+            if note.strip():
+                notes.append({"timestamp": now, "operator": operator_name, "note": note.strip()})
+            next_prio = priority if priority in ("HIGH", "MEDIUM", "LOW") else row["priority"]
+            ack_by = operator_name if acknowledge else row["acknowledged_by"]
+            ack_at = now if acknowledge else row["acknowledged_at"]
+            conn.execute(
+                """
+                UPDATE reconciliation_cases
+                SET notes_json = ?, priority = ?, acknowledged_by = ?, acknowledged_at = ?
+                WHERE case_id = ?;
+                """,
+                (json.dumps(notes), next_prio, ack_by, ack_at, case_id),
+            )
+            updated = conn.execute(
+                "SELECT * FROM reconciliation_cases WHERE case_id = ?;", (case_id,)
+            ).fetchone()
+            return self._row_to_dict(updated)
+
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
         d = dict(row)
         d["expected"] = json.loads(d.pop("expected_json") or "null")
         d["observed"] = json.loads(d.pop("observed_json") or "null")
+        d["notes"] = json.loads(d.pop("notes_json", "[]") or "[]")
         return d
 
 

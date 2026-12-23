@@ -145,6 +145,18 @@ export function BenchmarkResultsView({
           </table>
         </div>
       </div>
+
+      <div className="surface">
+        <div className="surface-title" style={{ marginBottom: 8 }}>Honest Trade-Off &amp; Methodology Disclosure</div>
+        <div style={{ fontSize: 13.5, color: "var(--text-secondary)", display: "grid", gap: 6 }}>
+          <div>
+            <strong>Why LEDGERLOCK is slower at p95 and throughput:</strong> Naive baseline drops partitioned requests in memory (0.0s recovery) and skips durable outbox persistence, canonical <code>(payer_id, idempotency_key)</code> deduplication, and post-partition HTTP reconciliation. LEDGERLOCK&apos;s higher p95 settlement latency ({ll.avg_p95_latency_ms} ms vs {naive.avg_p95_latency_ms} ms) and lower throughput ({ll.avg_throughput_ops_sec} vs {naive.avg_throughput_ops_sec} ops/s) reflect genuine synchronous durability and post-partition convergence.
+          </div>
+          <div>
+            <strong>Evidence Scope:</strong> Benchmark measurements above are persisted from <code>evidence/benchmark_summary.json</code> (5 paired seeds × 50 ops = 250 ops/engine with identical input keys) and are kept strictly separate from live interactive cluster observations.
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

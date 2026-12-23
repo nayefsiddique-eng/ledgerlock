@@ -21,9 +21,12 @@ export function IncidentReportsView({
     ...merchantRequests.merchant_a.filter((r) => r.status === "PENDING").map((r) => ({ node: "merchant_a", ...r })),
     ...merchantRequests.merchant_b.filter((r) => r.status === "PENDING").map((r) => ({ node: "merchant_b", ...r })),
   ];
+  const nowMs = Date.now();
+  const agesSec = pendingReqs.map((r) => Math.max(0, Math.round((nowMs - Date.parse(r.created_at)) / 1000)));
+  const oldestPendingSec = agesSec.length ? Math.max(...agesSec) : 0;
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div style={{ display: "grid", gap: 18 }}>
       <MetricsStrip
         items={[
           {
@@ -34,7 +37,7 @@ export function IncidentReportsView({
           {
             label: "Awaiting Settlement (Uncertain)",
             value: <AmountText minor={blastRadius?.queued_pending_value_minor ?? 0} />,
-            sub: `${pendingReqs.length} queued payment(s) — NOT financial loss`,
+            sub: `${pendingReqs.length} queued · Oldest age: ${oldestPendingSec}s`,
           },
           {
             label: "Balance Discrepancy (Oracle)",
@@ -48,6 +51,30 @@ export function IncidentReportsView({
           },
         ]}
       />
+
+      <div className="surface">
+        <div className="surface-title" style={{ marginBottom: 8 }}>Causal Evidence Classification (Observed vs Inferred vs Unknown)</div>
+        <div style={{ display: "grid", gap: 6, fontSize: 13.5, color: "var(--text-secondary)" }}>
+          <div>
+            <strong>Confirmed Causes (Observed):</strong>{" "}
+            {blastRadius?.affected_nodes?.length
+              ? blastRadius.affected_nodes.map((n) => `${n.node} (online=${n.online}, partition_send=${n.partition_send}, pending=${n.pending_count})`).join("; ")
+              : "All nodes online and reachable over HTTP."}
+          </div>
+          <div>
+            <strong>Inferred Causal Relationships:</strong>{" "}
+            {pendingReqs.length > 0
+              ? `${pendingReqs.length} merchant request(s) remain PENDING (oldest ${oldestPendingSec}s); delivery to processor is inferred delayed or partitioned until authoritative decision is observed.`
+              : "No pending divergence requiring causal inference."}
+          </div>
+          <div>
+            <strong>Unknowns / Boundaries:</strong>{" "}
+            {blastRadius?.discrepancy_status === "UNAVAILABLE"
+              ? "Processor balances are currently unavailable; financial discrepancy cannot be bounded."
+              : "Local checkpoints cannot verify external state if all local stores are simultaneously compromised."}
+          </div>
+        </div>
+      </div>
 
       <div className="grid-2">
         <div className="surface-flush">

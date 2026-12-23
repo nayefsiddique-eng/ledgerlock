@@ -155,7 +155,7 @@ class MerchantStore(SQLiteStoreBase):
                     merchant_req_id, payer_id, payee_id, amount, currency, op_type, original_op_id,
                     idempotency_key, payload_hash, canonical_op_id, status, decision_version,
                     decline_reason, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0, NULL, ?, ?);
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'INITIATED', 0, NULL, ?, ?);
                 """,
                 (
                     merchant_req_id,
@@ -171,6 +171,12 @@ class MerchantStore(SQLiteStoreBase):
                     now,
                     now,
                 ),
+            )
+            self._log_evidence_in_tx(
+                conn,
+                "REQUEST_INITIATED",
+                {"merchant_req_id": merchant_req_id, "canonical_op_id": canonical_op_id, "status": "INITIATED"},
+                now,
             )
             outbox_payload = {
                 "payer_id": payer_id,
@@ -191,10 +197,14 @@ class MerchantStore(SQLiteStoreBase):
                 """,
                 (f"mob_{uuid.uuid4().hex[:12]}", merchant_req_id, json.dumps(outbox_payload), next_retry, now, now),
             )
+            conn.execute(
+                "UPDATE requests SET status = 'PENDING', updated_at = ? WHERE merchant_req_id = ?;",
+                (now, merchant_req_id),
+            )
             self._log_evidence_in_tx(
                 conn,
                 "REQUEST_ACCEPTED_DURABLY",
-                {"merchant_req_id": merchant_req_id, "canonical_op_id": canonical_op_id},
+                {"merchant_req_id": merchant_req_id, "canonical_op_id": canonical_op_id, "status": "PENDING"},
                 now,
             )
             row = conn.execute(

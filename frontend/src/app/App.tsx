@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import type { WorkspaceId } from "../types/ledger";
+import type { ExperienceMode, WorkspaceId } from "../types/ledger";
 import { useLedgerData } from "../hooks/useLedgerData";
 import { ALL_NAV_ITEMS, Sidebar } from "../components/layout/Sidebar";
 import { PageHeader } from "../components/layout/PageHeader";
@@ -19,11 +19,15 @@ import { AuditEvidenceView } from "../features/integrity/AuditEvidenceView";
 import { LiveNetworkView } from "../features/infrastructure/LiveNetworkView";
 import { FaultControlsView } from "../features/infrastructure/FaultControlsView";
 import { NodeHealthView } from "../features/infrastructure/NodeHealthView";
+import { ConcurrencyLabView } from "../features/infrastructure/ConcurrencyLabView";
+import { CustomerPortal } from "../features/customer/CustomerPortal";
+import { MerchantPortal } from "../features/merchant/MerchantPortal";
 import { CorrectnessScoreboard } from "../features/analytics/CorrectnessScoreboard";
 import { BenchmarkResultsView } from "../features/analytics/BenchmarkResultsView";
 import { IncidentReportsView } from "../features/analytics/IncidentReportsView";
 
 export default function App() {
+  const [mode, setMode] = useState<ExperienceMode>("OPERATIONS");
   const [ws, setWs] = useState<WorkspaceId>("overview");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
@@ -78,6 +82,8 @@ export default function App() {
   return (
     <div className="app-shell">
       <Sidebar
+        mode={mode}
+        onModeChange={setMode}
         active={ws}
         onSelect={setWs}
         onOpenPalette={() => setPaletteOpen(true)}
@@ -87,8 +93,20 @@ export default function App() {
 
       <div className="main-area">
         <PageHeader
-          title={activeNav.label}
-          subtitle={`${activeNav.group} · Fictional Currency (FNR minor units)`}
+          title={
+            mode === "CUSTOMER"
+              ? "Customer Payment Portal"
+              : mode === "MERCHANT"
+                ? "Merchant Settlement Portal"
+                : activeNav.label
+          }
+          subtitle={
+            mode === "CUSTOMER"
+              ? "CUSTOMER · Fictional Currency (FNR minor units)"
+              : mode === "MERCHANT"
+                ? "MERCHANT · Independent Local Outbox & Authoritative Matches"
+                : `${activeNav.group} · Fictional Currency (FNR minor units)`
+          }
           leftSlot={<StatusPill status={overview?.oracle?.passed ? "PASSED" : "FAIL"} />}
           onRefresh={refreshAll}
           busy={busy}
@@ -108,11 +126,25 @@ export default function App() {
             <div className="surface" style={{ color: "var(--text-muted)" }}>
               Connecting to LEDGERLOCK cluster...
             </div>
+          ) : mode === "CUSTOMER" ? (
+            <CustomerPortal
+              overview={overview}
+              decisions={decisions}
+              merchantRequests={merchantRequests}
+              onSubmitPayment={(payload) =>
+                runAction(() => apiPost("/payments", payload), "Customer Payment")
+              }
+              onDownload={downloadJson}
+              busy={busy}
+            />
+          ) : mode === "MERCHANT" ? (
+            <MerchantPortal onDownload={downloadJson} />
           ) : (
             <>
               {ws === "overview" && (
                 <OverviewWorkspace
                   overview={overview}
+                  topology={topology}
                   blastRadius={blastRadius}
                   decisions={decisions}
                   cases={cases}
@@ -165,6 +197,10 @@ export default function App() {
                 <ExceptionInbox
                   cases={cases}
                   onRunReconcile={() => runAction(() => apiPost("/reconcile"), "Execute HTTP Reconcile")}
+                  onAddNote={(caseId, payload) =>
+                    runAction(() => apiPost(`/reconcile/cases/${caseId}/note`, payload), "Save Case Note")
+                  }
+                  onDownload={downloadJson}
                   busy={busy}
                 />
               )}
@@ -215,6 +251,8 @@ export default function App() {
               )}
 
               {ws === "faults" && <FaultControlsView runAction={runAction} busy={busy} />}
+
+              {ws === "concurrency" && <ConcurrencyLabView runAction={runAction} busy={busy} />}
 
               {ws === "health" && <NodeHealthView overview={overview} topology={topology} />}
 

@@ -1,55 +1,49 @@
 :root {
-  /* Modern Treasury-inspired Neutral Palette & Restraint */
-  --sidebar-bg: #1e1f1e;
-  --sidebar-hover: #262928;
-  --sidebar-active: #2d3a3a;
-  --sidebar-border: #2c2e2d;
-  --sidebar-text: #9ca3af;
+  /* Warm Neutral & Graphite Palette with Restrained Indigo */
+  --sidebar-bg: #18181b;
+  --sidebar-surface: #202024;
+  --sidebar-hover: #27272a;
+  --sidebar-border: #27272a;
+  --sidebar-text: #a1a1aa;
   --sidebar-text-active: #ffffff;
-  --sandbox-accent: #d96236;
-  --sandbox-soft: rgba(217, 98, 54, 0.14);
 
-  --canvas-bg: #f7f7f8;
+  --canvas-bg: #fafaf9;
   --surface-bg: #ffffff;
-  --surface-tint: #f7f8f9;
-  --row-selected: #f3f2ed;
+  --surface-tint: #f4f4f5;
+  --row-selected: #eef2ff;
 
-  --border-subtle: #eceef0;
-  --border-default: #e5e7eb;
-  --border-strong: #d1d5db;
+  --border-subtle: #e4e4e7;
+  --border-default: #e4e4e7;
+  --border-strong: #d4d4d8;
 
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --text-muted: #6b7280;
-  --text-faint: #9ca3af;
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --text-faint: #a1a1aa;
 
-  /* Purposeful Financial & Operational Accents */
-  --accent-primary: #2563eb;
-  --accent-primary-hover: #1d4ed8;
-  --accent-soft: #eff6ff;
+  /* Restrained Indigo Accent */
+  --accent-primary: #4338ca;
+  --accent-primary-hover: #3730a3;
+  --accent-soft: #eef2ff;
+  --accent-border: #c7d2fe;
 
+  /* Operational Semantics */
   --sage: #047857;
-  --sage-muted: #798e7b;
   --sage-soft: #ecfdf5;
-
   --amber: #b45309;
-  --amber-dot: #f59e0b;
+  --amber-dot: #d97706;
   --amber-soft: #fffbeb;
+  --crimson: #be123c;
+  --crimson-soft: #fff1f2;
+  --crimson-border: #fecdd3;
+  --teal: #0f766e;
 
-  --crimson: #c94a38;
-  --crimson-soft: #fdf2f2;
-  --crimson-border: #f5c2c7;
+  --terminal-bg: #18181b;
+  --terminal-text: #f4f4f5;
 
-  --teal: #0a6c74;
+  --radius-sm: 4px;
+  --radius-md: 6px;
 
-  /* Terminal / Evidence Code Surface */
-  --terminal-bg: #111827;
-  --terminal-text: #e5e7eb;
-
-  /* Minimal Rounding & Zero Heavy Shadows */
-  --radius-sm: 3px;
-  --radius-md: 4px;
-
-  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }

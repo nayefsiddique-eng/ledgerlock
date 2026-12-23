@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from backend.common.audit import verify_audit_chain
 from backend.common.config import DEFAULT_SEED_ACCOUNTS, SYNTHETIC_CURRENCY, ServiceConfig, verify_token
 from backend.common.oracle import evaluate_oracle
-from backend.common.passport import build_payment_passport
+from backend.common.passport import build_payment_passport, verify_payment_passport
 from backend.common.protocol import utc_now_iso
 from backend.gateway.reconciler import ReconcilerStore, run_http_reconciliation
 
@@ -47,6 +47,23 @@ class StageMismatchRequest(BaseModel):
 
 class CsvReconcileRequest(BaseModel):
     csv_text: str
+
+
+class ConcurrencyLabRequest(BaseModel):
+    payer_id: str = "acc_bob"
+    payee_id: str = "acc_merch_a"
+    merchants: list[str] = ["merchant_a", "merchant_b"]
+    request_count: int = 6
+    amount: int = 20000
+    reuse_idempotency_key: bool = False
+    base_key: Optional[str] = None
+
+
+class CaseNoteRequest(BaseModel):
+    note: str = ""
+    operator_name: str = "operator"
+    priority: Optional[str] = None
+    acknowledge: bool = False
 
 
 def create_gateway_app(
@@ -965,6 +982,152 @@ def create_gateway_app(
                 "Review any REVIEW_REQUIRED cases before clearing external settlement.",
                 "Verify Payment Passports offline via `python scripts/verify_passport.py` for high-value disputes.",
             ],
+        }
+
+    @app.get("/api/merchants/{merchant_id}/portal")
+    async def merchant_portal(merchant_id: str) -> dict[str, Any]:
+        if merchant_id not in merch_urls:
+            raise HTTPException(status_code=404, detail=f"Unknown merchant '{merchant_id}'")
+        m_url = merch_urls[merchant_id]
+        client = get_client()
+        (
+            (h_ok, h_data),
+            (r_ok, r_data),
+            (o_ok, o_data),
+            (q_ok, q_data),
+            (e_ok, e_data),
+            (d_ok, d_data),
+        ) = await asyncio.gather(
+            safe_get(client, f"{m_url}/health"),
+            safe_get(client, f"{m_url}/requests"),
+            safe_get(client, f"{m_url}/outbox"),
+            safe_get(client, f"{m_url}/quarantine"),
+            safe_get(client, f"{m_url}/evidence"),
+            safe_get(client, f"{proc_url}/decisions"),
+        )
+        decisions_by_op = (
+            {d["canonical_op_id"]: d for d in d_data.get("decisions", [])}
+            if d_ok
+            else None
+        )
+        return {
+            "merchant_id": merchant_id,
+            "online": h_ok,
+            "health": h_data if h_ok else None,
+            "requests": r_data.get("requests", []) if r_ok else [],
+            "outbox": o_data.get("outbox", []) if o_ok else [],
+            "quarantine": q_data.get("quarantine", []) if q_ok else [],
+            "evidence": e_data.get("evidence", []) if e_ok else [],
+            "authoritative_available": d_ok,
+            "processor_decisions": decisions_by_op,
+        }
+
+    @app.post("/api/reconcile/cases/{case_id}/note")
+    async def update_case_note(
+        case_id: str,
+        req: CaseNoteRequest,
+        x_operator_token: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
+        updated = get_store().add_case_note(
+            case_id,
+            req.note,
+            operator_name=req.operator_name,
+            priority=req.priority,
+            acknowledge=req.acknowledge,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"Case '{case_id}' not found")
+        return {"case": updated}
+
+    @app.post("/api/passports/verify")
+    async def verify_passport_api(
+        passport: dict[str, Any],
+        x_operator_token: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
+        res = verify_payment_passport(passport)
+        res["trust_boundary"] = "INTERNAL_CONSISTENCY_ONLY"
+        return res
+
+    @app.post("/api/lab/concurrency")
+    async def run_concurrency_lab(
+        req: ConcurrencyLabRequest,
+        x_operator_token: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
+        if req.request_count < 1 or req.request_count > 25:
+            raise HTTPException(status_code=400, detail="request_count must be between 1 and 25")
+        valid_merchants = [m for m in req.merchants if m in merch_urls]
+        if not valid_merchants:
+            raise HTTPException(status_code=400, detail="Select at least one valid merchant")
+
+        client = get_client()
+        acc_before_resp = await client.get(f"{proc_url}/accounts")
+        if acc_before_resp.status_code != 200:
+            raise HTTPException(status_code=503, detail="Processor unavailable")
+        acc_before = {a["account_id"]: int(a["balance"]) for a in acc_before_resp.json().get("accounts", [])}
+        if req.payer_id not in acc_before:
+            raise HTTPException(status_code=400, detail=f"Unknown payer '{req.payer_id}'")
+        starting_bal = acc_before[req.payer_id]
+
+        run_tag = req.base_key or f"lab-{int(asyncio.get_event_loop().time() * 1000)}"
+
+        async def fire(idx: int) -> dict[str, Any]:
+            m_id = valid_merchants[idx % len(valid_merchants)]
+            key = f"{run_tag}-shared" if req.reuse_idempotency_key else f"{run_tag}-{idx}"
+            r = await client.post(
+                f"{merch_urls[m_id]}/payments",
+                json={
+                    "payer_id": req.payer_id,
+                    "payee_id": req.payee_id,
+                    "amount": req.amount,
+                    "currency": SYNTHETIC_CURRENCY,
+                    "idempotency_key": key,
+                },
+                headers=svc_headers(),
+            )
+            body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"detail": r.text}
+            return {"index": idx, "merchant": m_id, "idempotency_key": key, "http_status": r.status_code, "response": body}
+
+        outcomes = await asyncio.gather(*(fire(i) for i in range(req.request_count)))
+
+        acc_after_resp, je_resp = await asyncio.gather(
+            client.get(f"{proc_url}/accounts"),
+            client.get(f"{proc_url}/journal"),
+        )
+        acc_after = {a["account_id"]: int(a["balance"]) for a in acc_after_resp.json().get("accounts", [])}
+        final_bal = acc_after.get(req.payer_id, 0)
+        op_ids = {o["response"].get("canonical_op_id") for o in outcomes if o["response"].get("canonical_op_id")}
+        matching_journal = [j for j in je_resp.json().get("entries", []) if j["canonical_op_id"] in op_ids]
+
+        confirmed_ops = {
+            o["response"]["canonical_op_id"]
+            for o in outcomes
+            if o["response"].get("status") == "CONFIRMED" and o["response"].get("canonical_op_id")
+        }
+        declined_count = sum(1 for o in outcomes if o["response"].get("status") == "FAILED")
+        pending_count = sum(1 for o in outcomes if o["response"].get("status") == "PENDING")
+        conflict_count = sum(1 for o in outcomes if o["http_status"] == 409)
+        debit_entries = [j for j in matching_journal if int(j["delta"]) < 0]
+        total_debit = sum(abs(int(j["delta"])) for j in debit_entries)
+        duplicate_effect_count = max(0, len(debit_entries) - len(confirmed_ops))
+
+        return {
+            "payer_id": req.payer_id,
+            "payee_id": req.payee_id,
+            "starting_balance": starting_bal,
+            "final_balance": final_bal,
+            "requests_submitted": len(outcomes),
+            "confirmed_unique_ops": len(confirmed_ops),
+            "declined_count": declined_count,
+            "pending_count": pending_count,
+            "conflict_count": conflict_count,
+            "total_authoritative_debit": total_debit,
+            "duplicate_effect_count": duplicate_effect_count,
+            "overspend_prevented": final_bal >= 0 and total_debit <= starting_bal,
+            "journal_entries": matching_journal,
+            "outcomes": outcomes,
         }
 
     return app

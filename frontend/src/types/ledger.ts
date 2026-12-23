@@ -1,3 +1,5 @@
+export type ExperienceMode = "CUSTOMER" | "MERCHANT" | "OPERATIONS";
+
 export type NavGroupId =
   | "OPERATIONS"
   | "RECONCILIATION"
@@ -18,6 +20,7 @@ export type WorkspaceId =
   | "network"
   | "faults"
   | "health"
+  | "concurrency"
   | "scoreboard"
   | "benchmark"
   | "incidents";
@@ -127,6 +130,10 @@ export interface ReconciliationCase {
   first_seen_at: string;
   last_seen_at: string;
   attempts: number;
+  priority?: string;
+  notes?: Array<{ timestamp: string; operator: string; note: string }>;
+  acknowledged_by?: string | null;
+  acknowledged_at?: string | null;
 }
 
 export interface NodeHealthEntry {

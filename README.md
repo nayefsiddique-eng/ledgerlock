@@ -20,12 +20,13 @@ A payment can be delivered or attempted more than once, but its financial effect
 See [docs/architecture.mmd](docs/architecture.mmd), [docs/sequence_lost_ack.mmd](docs/sequence_lost_ack.mmd), and [docs/OPERATOR_MANUAL.md](docs/OPERATOR_MANUAL.md).
 
 ## UI Screenshots (Captured from Live Browser Verification)
-- Overview (`1440x900`): [evidence/screenshots/mt_overview_1440.png](evidence/screenshots/mt_overview_1440.png)
-- Payments & Split-Pane Inspector (`1440x900`): [evidence/screenshots/mt_payments_1440.png](evidence/screenshots/mt_payments_1440.png)
-- Side-by-Side Recovery Workspace (`1440x900`): [evidence/screenshots/mt_recovery_1440.png](evidence/screenshots/mt_recovery_1440.png)
-- Transaction Timeline Flight Recorder (`1440x900`): [evidence/screenshots/mt_timeline_1440.png](evidence/screenshots/mt_timeline_1440.png)
-- Live Network Topology (`1440x900`): [evidence/screenshots/mt_network_1440.png](evidence/screenshots/mt_network_1440.png)
-- Desktop (`1920x1080`) & Mobile (`390x844`): [evidence/screenshots/mt_overview_1920.png](evidence/screenshots/mt_overview_1920.png), [evidence/screenshots/mt_overview_390.png](evidence/screenshots/mt_overview_390.png)
+- Operations Command Center (`1440x900`): [evidence/screenshots/command_center_prototype_1440.png](evidence/screenshots/command_center_prototype_1440.png)
+- Customer Payment Portal (`1440x900`): [evidence/screenshots/geist_customer_portal_1440.png](evidence/screenshots/geist_customer_portal_1440.png)
+- Merchant Settlement Portal (`1440x900`): [evidence/screenshots/geist_merchant_portal_1440.png](evidence/screenshots/geist_merchant_portal_1440.png)
+- Controlled Concurrency Laboratory (`1440x900`): [evidence/screenshots/geist_concurrency_lab_1440.png](evidence/screenshots/geist_concurrency_lab_1440.png)
+- Verifiable Payment Passport & Tamper Check (`1440x900`): [evidence/screenshots/geist_passport_verify_1440.png](evidence/screenshots/geist_passport_verify_1440.png)
+- Incident Command Center (`1440x900`): [evidence/screenshots/geist_incident_reports_1440.png](evidence/screenshots/geist_incident_reports_1440.png)
+- Mobile Command Center (`390x844`): [evidence/screenshots/geist_mobile_390.png](evidence/screenshots/geist_mobile_390.png)
 
 ## Quickstart
 

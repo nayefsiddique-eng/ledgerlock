@@ -42,14 +42,14 @@ function ServiceNode({ data, selected }: NodeProps<Node<ServiceNodeData>>) {
   return (
     <div className={`rf-node ${selected ? "selected" : ""}`}>
       <Handle type="target" position={Position.Left} className="rf-handle" />
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 12, color: "var(--text-primary)" }}>
-          <Icon size={13} strokeWidth={1.7} style={{ color: "var(--accent-primary)" }} />
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13, color: "var(--text-primary)" }}>
+          <Icon size={14} strokeWidth={1.75} style={{ color: "var(--accent-primary)" }} />
           {data.label}
         </span>
-        <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotColor }} />
+        <span style={{ width: 8, height: 8, borderRadius: "50%", background: dotColor }} />
       </div>
-      <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-secondary)" }}>
+      <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "var(--text-secondary)" }}>
         <span>:{data.port}</span>
         <span>{data.pid ? `PID ${data.pid}` : "Gateway"}</span>
       </div>
@@ -58,10 +58,10 @@ function ServiceNode({ data, selected }: NodeProps<Node<ServiceNodeData>>) {
         style={{
           display: "flex",
           justifyContent: "space-between",
-          fontSize: 10,
+          fontSize: 11,
           color: "var(--text-muted)",
-          marginTop: 5,
-          paddingTop: 5,
+          marginTop: 6,
+          paddingTop: 6,
           borderTop: "1px solid var(--border-subtle)",
         }}
       >
@@ -94,7 +94,7 @@ export function TopologyFlow({
     const el = wrapRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      rfRef.current?.fitView({ padding: 0.28 });
+      rfRef.current?.fitView({ padding: 0.24 });
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -111,7 +111,7 @@ export function TopologyFlow({
       {
         id: "merchant_a",
         type: "service",
-        position: { x: 10, y: 16 },
+        position: { x: 10, y: 18 },
         data: {
           id: "merchant_a",
           label: "Merchant A",
@@ -127,7 +127,7 @@ export function TopologyFlow({
       {
         id: "merchant_b",
         type: "service",
-        position: { x: 10, y: 130 },
+        position: { x: 10, y: 138 },
         data: {
           id: "merchant_b",
           label: "Merchant B",
@@ -143,7 +143,7 @@ export function TopologyFlow({
       {
         id: "processor",
         type: "service",
-        position: { x: 255, y: 73 },
+        position: { x: 270, y: 78 },
         data: {
           id: "processor",
           label: "Processor Ledger",
@@ -157,7 +157,7 @@ export function TopologyFlow({
       {
         id: "reconciler",
         type: "service",
-        position: { x: 500, y: 73 },
+        position: { x: 530, y: 78 },
         data: {
           id: "reconciler",
           label: "HTTP Reconciler",
@@ -182,12 +182,12 @@ export function TopologyFlow({
         animated: maOnline && pOnline && !aPart,
         label: aPart ? "PARTITION" : "Outbox",
         style: {
-          stroke: !maOnline || !pOnline ? "#c94a38" : aPart ? "#d97706" : "#2563eb",
-          strokeWidth: 1.6,
+          stroke: !maOnline || !pOnline ? "#be123c" : aPart ? "#d97706" : "#4338ca",
+          strokeWidth: 1.75,
           strokeDasharray: aPart ? "4 4" : undefined,
         },
-        labelStyle: { fill: aPart ? "#b45309" : "#6b7280", fontSize: 10, fontFamily: "IBM Plex Mono" },
-        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
+        labelStyle: { fill: aPart ? "#b45309" : "#52525b", fontSize: 11, fontFamily: "Geist Mono" },
+        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96 },
       },
       {
         id: "e-mb-proc",
@@ -196,12 +196,12 @@ export function TopologyFlow({
         animated: mbOnline && pOnline && !bPart,
         label: bPart ? "PARTITION" : "Outbox",
         style: {
-          stroke: !mbOnline || !pOnline ? "#c94a38" : bPart ? "#d97706" : "#2563eb",
-          strokeWidth: 1.6,
+          stroke: !mbOnline || !pOnline ? "#be123c" : bPart ? "#d97706" : "#4338ca",
+          strokeWidth: 1.75,
           strokeDasharray: bPart ? "4 4" : undefined,
         },
-        labelStyle: { fill: bPart ? "#b45309" : "#6b7280", fontSize: 10, fontFamily: "IBM Plex Mono" },
-        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
+        labelStyle: { fill: bPart ? "#b45309" : "#52525b", fontSize: 11, fontFamily: "Geist Mono" },
+        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96 },
       },
       {
         id: "e-proc-rec",
@@ -209,9 +209,9 @@ export function TopologyFlow({
         target: "reconciler",
         animated: pOnline,
         label: "Oracle",
-        style: { stroke: pOnline ? "#047857" : "#c94a38", strokeWidth: 1.5 },
-        labelStyle: { fill: "#6b7280", fontSize: 10, fontFamily: "IBM Plex Mono" },
-        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
+        style: { stroke: pOnline ? "#047857" : "#be123c", strokeWidth: 1.6 },
+        labelStyle: { fill: "#52525b", fontSize: 11, fontFamily: "Geist Mono" },
+        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96 },
       },
     ];
   }, [linkA, linkB, maOnline, mbOnline, pOnline]);
@@ -223,7 +223,7 @@ export function TopologyFlow({
       <div
         ref={wrapRef}
         style={{
-          height: 250,
+          height: 280,
           background: "var(--canvas-bg)",
           borderRadius: "var(--radius-sm)",
           border: "1px solid var(--border-default)",
@@ -235,30 +235,30 @@ export function TopologyFlow({
           nodeTypes={nodeTypes}
           onInit={(inst) => {
             rfRef.current = inst;
-            inst.fitView({ padding: 0.28 });
+            inst.fitView({ padding: 0.24 });
           }}
           onNodeClick={(_, node) => setSelectedNodeId(node.id)}
           fitView
-          fitViewOptions={{ padding: 0.28 }}
+          fitViewOptions={{ padding: 0.24 }}
           minZoom={0.3}
           proOptions={{ hideAttribution: true }}
           nodesDraggable={false}
           zoomOnScroll={false}
           panOnDrag={false}
         >
-          <Background color="#e5e7eb" gap={20} size={1} />
+          <Background color="#e4e4e7" gap={22} size={1} />
         </ReactFlow>
       </div>
       {activeNodeInfo && (
         <div
           className="mono"
           style={{
-            marginTop: 10,
-            padding: "8px 12px",
+            marginTop: 12,
+            padding: "10px 14px",
             background: "var(--surface-tint)",
             border: "1px solid var(--border-default)",
             borderRadius: "var(--radius-sm)",
-            fontSize: 11.5,
+            fontSize: 12.5,
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -268,7 +268,7 @@ export function TopologyFlow({
           }}
         >
           <span>
-            <ShieldCheck size={12} style={{ verticalAlign: "-2px", marginRight: 5, color: "var(--sage)" }} />
+            <ShieldCheck size={13} style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--sage)" }} />
             <strong style={{ color: "var(--text-primary)" }}>{activeNodeInfo.label}</strong> · {activeNodeInfo.url}
           </span>
           <span>Store: {activeNodeInfo.health?.db_path ?? "—"}</span>

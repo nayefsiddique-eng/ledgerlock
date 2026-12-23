@@ -19,15 +19,17 @@ export function PageHeader({
   return (
     <header className="page-header">
       <div className="page-header-left">
-        <h1 className="page-title">{title}</h1>
+        <div className="page-title-row">
+          <h1 className="page-title">{title}</h1>
+          {leftSlot}
+        </div>
         {subtitle && <span className="page-subtitle">{subtitle}</span>}
-        {leftSlot}
       </div>
       <div className="page-header-actions">
         {rightSlot}
         {onRefresh && (
           <button type="button" className="btn btn-secondary" onClick={onRefresh} disabled={busy}>
-            <RefreshCw size={12} />
+            <RefreshCw size={13} />
             <span>Refresh</span>
           </button>
         )}
