@@ -1,0 +1,130 @@
+{
+  "workspaces": [
+    {
+      "workspace": "Command Center",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "workspace": "Payment Explorer",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "workspace": "Temporal Debugger",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "workspace": "Ledger Intelligence",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "workspace": "Reconciliation",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "workspace": "Infrastructure",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "workspace": "Integrity Center",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "workspace": "Analytics & Incidents",
+      "width": 1440,
+      "overflow": false
+    },
+    {
+      "workspace": "Command Center",
+      "width": 1920,
+      "overflow": false
+    },
+    {
+      "workspace": "Payment Explorer",
+      "width": 1920,
+      "overflow": false
+    },
+    {
+      "workspace": "Temporal Debugger",
+      "width": 1920,
+      "overflow": false
+    },
+    {
+      "workspace": "Ledger Intelligence",
+      "width": 1920,
+      "overflow": false
+    },
+    {
+      "workspace": "Reconciliation",
+      "width": 1920,
+      "overflow": false
+    },
+    {
+      "workspace": "Infrastructure",
+      "width": 1920,
+      "overflow": false
+    },
+    {
+      "workspace": "Integrity Center",
+      "width": 1920,
+      "overflow": false
+    },
+    {
+      "workspace": "Analytics & Incidents",
+      "width": 1920,
+      "overflow": false
+    },
+    {
+      "workspace": "Command Center",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "workspace": "Payment Explorer",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "workspace": "Temporal Debugger",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "workspace": "Ledger Intelligence",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "workspace": "Reconciliation",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "workspace": "Infrastructure",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "workspace": "Integrity Center",
+      "width": 390,
+      "overflow": false
+    },
+    {
+      "workspace": "Analytics & Incidents",
+      "width": 390,
+      "overflow": false
+    }
+  ],
+  "issues": [],
+  "payment_created": true,
+  "partition_observed": true,
+  "frontend_build": "PASS: tsc -b && vite build (1.32s Vite stage)",
+  "verified_source_commit": "27e6539b2a812459e351bcff2c09eb5d2c5cf68a",
+  "test_scope": "Real Chromium and four independently started FastAPI processes with clean isolated SQLite databases; navigation at three widths, live normal payment, transaction timeline, actual merchant A partition and reconnect control. No full backend regression or Docker test in this design pass."
+}
