@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from backend.common.audit import verify_audit_chain
 from backend.common.config import DEFAULT_SEED_ACCOUNTS, SYNTHETIC_CURRENCY, ServiceConfig
 from backend.common.oracle import evaluate_oracle
+from backend.common.passport import build_payment_passport
 from backend.common.protocol import utc_now_iso
 from backend.gateway.reconciler import ReconcilerStore, run_http_reconciliation
 
@@ -42,6 +43,10 @@ class StageMismatchRequest(BaseModel):
     merchant_id: Optional[str] = "merchant_a"
     observed: dict[str, Any] = {"amount": 9999, "payload_hash": "contradictory_hash_probe", "status": "CONFIRMED"}
     reason: str = "Contradictory observed projection injected for reconciliation classification"
+
+
+class CsvReconcileRequest(BaseModel):
+    csv_text: str
 
 
 def create_gateway_app(
@@ -524,6 +529,313 @@ def create_gateway_app(
             })
 
         return {"status": "COMPLETE", "steps": steps}
+
+    @app.get("/api/blast-radius")
+    async def blast_radius() -> dict[str, Any]:
+        client = get_client()
+        p_ok, p_health = await safe_get(client, f"{proc_url}/health")
+        ma_ok, ma_health = await safe_get(client, f"{merch_urls['merchant_a']}/health")
+        mb_ok, mb_health = await safe_get(client, f"{merch_urls['merchant_b']}/health")
+        ra_ok, ra_data = await safe_get(client, f"{merch_urls['merchant_a']}/requests")
+        rb_ok, rb_data = await safe_get(client, f"{merch_urls['merchant_b']}/requests")
+        acc_ok, acc_data = await safe_get(client, f"{proc_url}/accounts")
+        dec_ok, dec_data = await safe_get(client, f"{proc_url}/decisions")
+        je_ok, je_data = await safe_get(client, f"{proc_url}/journal")
+
+        reqs_a = ra_data.get("requests", []) if ra_ok else []
+        reqs_b = rb_data.get("requests", []) if rb_ok else []
+        pending_a = [r for r in reqs_a if r["status"] == "PENDING"]
+        pending_b = [r for r in reqs_b if r["status"] == "PENDING"]
+
+        queued_pending_val = sum(int(r["amount"]) for r in pending_a + pending_b)
+        affected_nodes: list[dict[str, Any]] = []
+        for name, ok, health, pend in [
+            ("processor", p_ok, p_health, []),
+            ("merchant_a", ma_ok, ma_health, pending_a),
+            ("merchant_b", mb_ok, mb_health, pending_b),
+        ]:
+            fault = health.get("fault", {}) if ok else {}
+            if not ok or fault.get("partition_send") or fault.get("partition_receive") or len(pend) > 0:
+                affected_nodes.append({
+                    "node": name,
+                    "online": ok,
+                    "partition_send": bool(fault.get("partition_send", False)),
+                    "partition_receive": bool(fault.get("partition_receive", False)),
+                    "pending_count": len(pend),
+                    "pending_value_minor": sum(int(r["amount"]) for r in pend),
+                })
+
+        actual_lost = 0
+        oracle_passed = False
+        if acc_ok and dec_ok and je_ok:
+            accounts = acc_data.get("accounts", [])
+            seed_map = {a["account_id"]: int(a["seed_balance"]) for a in accounts} or dict(DEFAULT_SEED_ACCOUNTS)
+            stored_map = {a["account_id"]: int(a["balance"]) for a in accounts}
+            rep = evaluate_oracle(
+                seed_accounts=seed_map,
+                stored_accounts=stored_map,
+                decisions=dec_data.get("decisions", []),
+                journal_entries=je_data.get("entries", []),
+                merchant_projections={"merchant_a": reqs_a, "merchant_b": reqs_b},
+            )
+            oracle_passed = rep.passed
+            if not rep.passed:
+                actual_lost = sum(abs(stored_map.get(k, 0) - rep.expected_balances.get(k, 0)) for k in seed_map)
+
+        cases = get_store().get_cases()
+        review_cases = [c for c in cases if c["status"] == "REVIEW_REQUIRED"]
+        return {
+            "timestamp": utc_now_iso(),
+            "currency": SYNTHETIC_CURRENCY,
+            "queued_pending_value_minor": queued_pending_val,
+            "queued_pending_note": "Pending value represents uncertain/in-flight requests, NOT financial loss.",
+            "actual_lost_value_minor": actual_lost,
+            "oracle_passed": oracle_passed,
+            "pending_count_by_node": {"merchant_a": len(pending_a), "merchant_b": len(pending_b)},
+            "review_required_count": len(review_cases),
+            "affected_nodes": affected_nodes,
+        }
+
+    @app.get("/api/transactions/{canonical_op_id}/timeline")
+    async def transaction_timeline(canonical_op_id: str) -> dict[str, Any]:
+        client = get_client()
+        dec_ok, dec = await safe_get(client, f"{proc_url}/decisions/{canonical_op_id}")
+        je_ok, je_data = await safe_get(client, f"{proc_url}/journal?canonical_op_id={canonical_op_id}")
+        aud_ok, aud_data = await safe_get(client, f"{proc_url}/audit")
+        ra_ok, ra_data = await safe_get(client, f"{merch_urls['merchant_a']}/requests")
+        rb_ok, rb_data = await safe_get(client, f"{merch_urls['merchant_b']}/requests")
+        ea_ok, ea_data = await safe_get(client, f"{merch_urls['merchant_a']}/evidence")
+        eb_ok, eb_data = await safe_get(client, f"{merch_urls['merchant_b']}/evidence")
+
+        events: list[dict[str, Any]] = []
+        for m_name, r_ok, r_data, e_ok, e_data in [
+            ("merchant_a", ra_ok, ra_data, ea_ok, ea_data),
+            ("merchant_b", rb_ok, rb_data, eb_ok, eb_data),
+        ]:
+            if r_ok:
+                for req in r_data.get("requests", []):
+                    if req["canonical_op_id"] == canonical_op_id:
+                        events.append({
+                            "lane": m_name,
+                            "timestamp": req["created_at"],
+                            "timestamp_kind": "OBSERVED",
+                            "event_type": "MERCHANT_ACCEPT_DURABLE",
+                            "status": "PENDING",
+                            "version": 0,
+                            "inferred_causal_link": False,
+                            "detail": {"merchant_req_id": req["merchant_req_id"], "amount": req["amount"]},
+                        })
+                        if req["updated_at"] != req["created_at"] or req["status"] != "PENDING":
+                            events.append({
+                                "lane": m_name,
+                                "timestamp": req["updated_at"],
+                                "timestamp_kind": "OBSERVED",
+                                "event_type": f"MERCHANT_PROJECTION_{req['status']}",
+                                "status": req["status"],
+                                "version": req["decision_version"],
+                                "inferred_causal_link": True,
+                                "detail": {"merchant_req_id": req["merchant_req_id"], "decline_reason": req.get("decline_reason")},
+                            })
+            if e_ok:
+                for ev in e_data.get("evidence", []):
+                    if ev.get("detail", {}).get("canonical_op_id") == canonical_op_id:
+                        events.append({
+                            "lane": m_name,
+                            "timestamp": ev["timestamp"],
+                            "timestamp_kind": "OBSERVED",
+                            "event_type": ev["event_type"],
+                            "status": ev.get("detail", {}).get("status", "INFO"),
+                            "version": ev.get("detail", {}).get("version", 0),
+                            "inferred_causal_link": False,
+                            "detail": ev.get("detail", {}),
+                        })
+
+        if dec_ok:
+            events.append({
+                "lane": "processor",
+                "timestamp": dec["created_at"],
+                "timestamp_kind": "OBSERVED",
+                "event_type": f"PROCESSOR_DECISION_{dec['status']}",
+                "status": dec["status"],
+                "version": dec["decision_version"],
+                "inferred_causal_link": True,
+                "detail": {
+                    "canonical_op_id": canonical_op_id,
+                    "origin_merchant": dec["origin_merchant"],
+                    "payload_hash": dec["payload_hash"],
+                    "journal_count": len(je_data.get("entries", [])) if je_ok else 0,
+                },
+            })
+            if dec["updated_at"] != dec["created_at"]:
+                events.append({
+                    "lane": "processor",
+                    "timestamp": dec["updated_at"],
+                    "timestamp_kind": "OBSERVED",
+                    "event_type": f"PROCESSOR_UPDATED_{dec['status']}",
+                    "status": dec["status"],
+                    "version": dec["decision_version"],
+                    "inferred_causal_link": True,
+                    "detail": {"decision_version": dec["decision_version"]},
+                })
+
+        if aud_ok:
+            for aev in aud_data.get("events", []):
+                if aev.get("entity_id") == canonical_op_id:
+                    events.append({
+                        "lane": "processor",
+                        "timestamp": aev["timestamp"],
+                        "timestamp_kind": "OBSERVED",
+                        "event_type": f"AUDIT_{aev['event_type']}",
+                        "status": "LOGGED",
+                        "version": aev["sequence"],
+                        "inferred_causal_link": False,
+                        "detail": {"sequence": aev["sequence"], "event_hash": aev["event_hash"]},
+                    })
+
+        for c in get_store().get_cases():
+            if c.get("canonical_op_id") == canonical_op_id:
+                events.append({
+                    "lane": "reconciler",
+                    "timestamp": c["first_seen_at"],
+                    "timestamp_kind": "OBSERVED",
+                    "event_type": f"RECONCILE_{c['classification']}",
+                    "status": c["status"],
+                    "version": c["attempts"],
+                    "inferred_causal_link": True,
+                    "detail": {"case_id": c["case_id"], "reason": c["reason"], "rationale": c.get("resolution_rationale")},
+                })
+
+        events.sort(key=lambda e: e["timestamp"])
+        return {
+            "canonical_op_id": canonical_op_id,
+            "event_count": len(events),
+            "events": events,
+        }
+
+    @app.get("/api/transactions/{canonical_op_id}/passport")
+    async def transaction_passport(canonical_op_id: str) -> dict[str, Any]:
+        client = get_client()
+        dec_ok, dec = await safe_get(client, f"{proc_url}/decisions/{canonical_op_id}")
+        if not dec_ok:
+            raise HTTPException(status_code=404, detail=f"Decision {canonical_op_id} not found")
+        je_ok, je_data = await safe_get(client, f"{proc_url}/journal?canonical_op_id={canonical_op_id}")
+        aud_ok, aud_data = await safe_get(client, f"{proc_url}/audit")
+        ra_ok, ra_data = await safe_get(client, f"{merch_urls['merchant_a']}/requests")
+        rb_ok, rb_data = await safe_get(client, f"{merch_urls['merchant_b']}/requests")
+
+        m_projs = {
+            "merchant_a": [r for r in (ra_data.get("requests", []) if ra_ok else []) if r["canonical_op_id"] == canonical_op_id],
+            "merchant_b": [r for r in (rb_data.get("requests", []) if rb_ok else []) if r["canonical_op_id"] == canonical_op_id],
+        }
+        return build_payment_passport(
+            canonical_op_id=canonical_op_id,
+            decision=dec,
+            journal_entries=je_data.get("entries", []) if je_ok else [],
+            merchant_projections=m_projs,
+            audit_events=aud_data.get("events", []) if aud_ok else [],
+            reconciliation_cases=get_store().get_cases(),
+        )
+
+    @app.post("/api/reconcile/dry-run")
+    async def reconcile_dry_run() -> dict[str, Any]:
+        client = get_client()
+        dec_ok, dec_data = await safe_get(client, f"{proc_url}/decisions")
+        if not dec_ok:
+            raise HTTPException(status_code=503, detail="Processor unavailable")
+        decisions_by_op = {d["canonical_op_id"]: d for d in dec_data.get("decisions", [])}
+        planned: list[dict[str, Any]] = []
+
+        for m_id, m_url in merch_urls.items():
+            r_ok, r_data = await safe_get(client, f"{m_url}/requests")
+            if not r_ok:
+                planned.append({"merchant": m_id, "action": "UNREACHABLE", "reason": "Merchant unreachable"})
+                continue
+            for proj in r_data.get("requests", []):
+                op_id = proj["canonical_op_id"]
+                dec = decisions_by_op.get(op_id)
+                if not dec:
+                    continue
+                if proj["payload_hash"] != dec["payload_hash"]:
+                    planned.append({
+                        "merchant": m_id,
+                        "canonical_op_id": op_id,
+                        "action": "QUARANTINE_REVIEW",
+                        "reason": "payload_hash mismatch",
+                    })
+                elif proj["status"] == "PENDING" or int(proj["decision_version"]) < int(dec["decision_version"]):
+                    planned.append({
+                        "merchant": m_id,
+                        "canonical_op_id": op_id,
+                        "action": "CALLBACK_SYNC",
+                        "from_status": proj["status"],
+                        "to_status": dec["status"],
+                        "to_version": dec["decision_version"],
+                    })
+
+        return {"dry_run": True, "planned_actions_count": len(planned), "planned_actions": planned}
+
+    @app.post("/api/reconcile/csv")
+    async def reconcile_csv(req: CsvReconcileRequest) -> dict[str, Any]:
+        import csv
+        import io
+
+        client = get_client()
+        dec_ok, dec_data = await safe_get(client, f"{proc_url}/decisions")
+        if not dec_ok:
+            raise HTTPException(status_code=503, detail="Processor unavailable")
+        decisions_by_op = {d["canonical_op_id"]: d for d in dec_data.get("decisions", [])}
+
+        reader = csv.DictReader(io.StringIO(req.csv_text.strip()))
+        results: list[dict[str, Any]] = []
+        for row in reader:
+            op_id = (row.get("canonical_op_id") or "").strip()
+            if not op_id:
+                continue
+            dec = decisions_by_op.get(op_id)
+            if not dec:
+                results.append({"canonical_op_id": op_id, "classification": "MISSING_IN_PROCESSOR", "csv_row": row})
+            elif int(row.get("amount", 0)) != int(dec["amount"]):
+                results.append({
+                    "canonical_op_id": op_id,
+                    "classification": "AMOUNT_MISMATCH",
+                    "csv_amount": int(row.get("amount", 0)),
+                    "processor_amount": dec["amount"],
+                })
+            elif (row.get("status") or "").strip() != dec["status"]:
+                results.append({
+                    "canonical_op_id": op_id,
+                    "classification": "STATUS_MISMATCH",
+                    "csv_status": row.get("status"),
+                    "processor_status": dec["status"],
+                })
+            else:
+                results.append({"canonical_op_id": op_id, "classification": "MATCHED", "status": dec["status"]})
+
+        return {
+            "rows_checked": len(results),
+            "matched": sum(1 for r in results if r["classification"] == "MATCHED"),
+            "discrepancies": sum(1 for r in results if r["classification"] != "MATCHED"),
+            "results": results,
+        }
+
+    @app.get("/api/incidents/postmortem")
+    async def incident_postmortem() -> dict[str, Any]:
+        ov = await overview()
+        br = await blast_radius()
+        cases = get_store().get_cases()
+        return {
+            "generated_at": utc_now_iso(),
+            "title": "LEDGERLOCK Automated Incident & Integrity Postmortem",
+            "oracle_passed": ov["oracle"]["passed"],
+            "audit_valid": ov["audit_verification"].get("valid", False),
+            "blast_radius": br,
+            "reconciliation_summary": ov["reconciliation_summary"],
+            "cases": cases,
+            "recommendations": [
+                "Review any REVIEW_REQUIRED cases before clearing external settlement.",
+                "Verify Payment Passports offline via `python scripts/verify_passport.py` for high-value disputes.",
+            ],
+        }
 
     return app
 
