@@ -294,9 +294,9 @@ export default function App() {
     <div className="app-frame">
       <aside className="rail" aria-label="Workspace Navigation">
         <div className="rail-brand">
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-            <rect width="24" height="24" rx="5" fill="#12161e" stroke="rgba(255,255,255,0.22)" strokeWidth="1.2" />
-            <path d="M7 12h10M12 7v10" stroke="#60a5fa" strokeWidth="1.8" strokeLinecap="round" />
+          <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+            <rect width="24" height="24" rx="6" fill="#ffffff" stroke="#d1d5db" strokeWidth="1.2" />
+            <path d="M7 12h10M12 7v10" stroke="#4f46e5" strokeWidth="2" strokeLinecap="round" />
           </svg>
           <div>
             <div className="rail-brand-title">LEDGERLOCK</div>
@@ -373,29 +373,53 @@ export default function App() {
             {/* 1. COMMAND CENTER */}
             {ws === "command" && (
               <div>
-                <div className="kpi-strip">
-                  <div className="kpi-seg">
-                    <div className="kpi-label">Authoritative Conservation</div>
-                    <div className="kpi-value"><Amount minor={overview?.oracle?.stored_total} size="lg" /></div>
-                    <div className="kpi-sub">Oracle {overview?.oracle?.passed ? badge("PASSED") : badge("FAIL")} · Audit {overview?.audit_verification?.valid ? badge("VALID") : badge("FAIL")}</div>
-                  </div>
-                  <div className="kpi-seg">
-                    <div className="kpi-label">Queued Pending Value (Uncertain)</div>
-                    <div className="kpi-value"><Amount minor={blast?.queued_pending_value_minor ?? 0} size="lg" /></div>
-                    <div className="kpi-sub">In-flight / partitioned only — not loss</div>
-                  </div>
-                  <div className="kpi-seg">
-                    <div className="kpi-label">Balance Discrepancy (Oracle)</div>
-                    <div className="kpi-value">
-                      <Amount minor={blast?.balance_discrepancy_minor} size="lg" />
+                <div className="hero-header">
+                  <div>
+                    <div className="hero-label">Authoritative Ledger Conservation</div>
+                    <div className="hero-balance"><Amount minor={overview?.oracle?.stored_total} size="xl" /></div>
+                    <div className="hero-sub">
+                      Oracle {overview?.oracle?.passed ? badge("PASSED") : badge("FAIL")} · Audit Chain {overview?.audit_verification?.valid ? badge("VALID") : badge("FAIL")}
                     </div>
-                    <div className="kpi-sub">Status: {badge(blast?.discrepancy_status || "UNAVAILABLE")}</div>
                   </div>
-                  <div className="kpi-seg">
-                    <div className="kpi-label">Exception Queue</div>
-                    <div className="kpi-value num" style={{ fontSize: 24, fontWeight: 600 }}>{overview?.reconciliation_summary?.review_required ?? 0}</div>
-                    <div className="kpi-sub">Open {overview?.reconciliation_summary?.open ?? 0} · Auto-resolved {overview?.reconciliation_summary?.auto_resolved ?? 0}</div>
+                  <div className="hero-metrics">
+                    <div className="hero-metric">
+                      <div className="kpi-label">Queued Pending (Uncertain)</div>
+                      <div style={{ marginTop: 4 }}><Amount minor={blast?.queued_pending_value_minor ?? 0} size="lg" /></div>
+                      <div className="kpi-sub">In-flight / partitioned only</div>
+                    </div>
+                    <div className="hero-metric">
+                      <div className="kpi-label">Balance Discrepancy</div>
+                      <div style={{ marginTop: 4 }}><Amount minor={blast?.balance_discrepancy_minor} size="lg" /></div>
+                      <div className="kpi-sub">{badge(blast?.discrepancy_status || "UNAVAILABLE")}</div>
+                    </div>
+                    <div className="hero-metric">
+                      <div className="kpi-label">Exception Queue</div>
+                      <div className="num" style={{ fontSize: 22, fontWeight: 600, marginTop: 4 }}>{overview?.reconciliation_summary?.review_required ?? 0}</div>
+                      <div className="kpi-sub">Open {overview?.reconciliation_summary?.open ?? 0} · Resolved {overview?.reconciliation_summary?.auto_resolved ?? 0}</div>
+                    </div>
                   </div>
+                </div>
+
+                <div className="acct-strip" aria-label="Authoritative Accounts">
+                  {(overview?.accounts || []).map((a: any) => {
+                    const net = a.balance - a.seed_balance;
+                    return (
+                      <button
+                        key={a.account_id}
+                        type="button"
+                        className="acct-chip"
+                        onClick={() => { setSelectedAccount(a.account_id); setWs("ledger"); }}
+                      >
+                        <div className="acct-chip-top">
+                          <span className="acct-chip-id">{a.account_id}</span>
+                          <span style={{ color: net >= 0 ? "var(--sage)" : "var(--amber)" }}>
+                            <Amount minor={net} showSign size="sm" />
+                          </span>
+                        </div>
+                        <div className="acct-chip-bal"><Amount minor={a.balance} size="md" /></div>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {divergences.length > 0 && (
@@ -431,7 +455,7 @@ export default function App() {
                         <table>
                           <thead><tr><th className="hide-mobile">Op ID</th><th>Route</th><th style={{ textAlign: "right" }}>Amount</th><th>Status</th></tr></thead>
                           <tbody>
-                            {decisions.slice(0, 6).map((d) => (
+                            {[...decisions].slice(-6).reverse().map((d) => (
                               <tr key={d.canonical_op_id} className="clickable" onClick={() => { loadOpEvidence(d.canonical_op_id); setWs("explorer"); }}>
                                 <td className="mono hide-mobile">{d.canonical_op_id.slice(0, 10)}…</td>
                                 <td className="mono">{d.payer_id} → {d.payee_id}</td>
@@ -594,7 +618,7 @@ export default function App() {
                       )}
 
                       {inspectorTab === "raw" && (
-                        <pre style={{ margin: 0, fontSize: 11, background: "var(--bg-obsidian)", padding: 10, borderRadius: 6, overflowX: "auto" }}>
+                        <pre className="code-inlay">
                           {JSON.stringify(selectedDecision, null, 2)}
                         </pre>
                       )}
@@ -622,7 +646,7 @@ export default function App() {
 
                 {timeline && timeline.events?.length > 0 ? (
                   <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, padding: "8px 10px", background: "var(--bg-obsidian)", borderRadius: 6, border: "1px solid var(--border)" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, padding: "8px 12px", background: "var(--bg-canvas)", borderRadius: 8, border: "1px solid var(--border)" }}>
                       <span className="kpi-label">State Scrubber</span>
                       <input type="range" min={0} max={timeline.events.length - 1} value={scrubIndex} onChange={(e) => setScrubIndex(Number(e.target.value))} style={{ flex: 1 }} />
                       <span className="num" style={{ fontSize: 12 }}>Span {scrubIndex + 1} / {timeline.events.length}</span>
@@ -656,7 +680,7 @@ export default function App() {
 
                     <div style={{ marginTop: 12 }}>
                       <div className="kpi-label" style={{ marginBottom: 4 }}>Span Payload at Scrub Cursor</div>
-                      <pre style={{ margin: 0, fontSize: 11.5, background: "var(--bg-obsidian)", padding: 10, borderRadius: 6, overflowX: "auto" }}>
+                      <pre className="code-inlay">
                         {JSON.stringify(timeline.events[scrubIndex], null, 2)}
                       </pre>
                     </div>
@@ -670,11 +694,17 @@ export default function App() {
             {/* 4. LEDGER INTELLIGENCE */}
             {ws === "ledger" && (
               <div>
-                <div className="kpi-strip">
-                  <div className="kpi-seg"><div className="kpi-label">Seed Total</div><div className="kpi-value"><Amount minor={overview?.oracle?.seed_total} size="lg" /></div></div>
-                  <div className="kpi-seg"><div className="kpi-label">Stored Balances</div><div className="kpi-value"><Amount minor={overview?.oracle?.stored_total} size="lg" /></div></div>
-                  <div className="kpi-seg"><div className="kpi-label">Oracle Reconstructed</div><div className="kpi-value"><Amount minor={overview?.oracle?.oracle_total} size="lg" /></div></div>
-                  <div className="kpi-seg"><div className="kpi-label">Journal-Derived</div><div className="kpi-value"><Amount minor={overview?.oracle?.journal_derived_total} size="lg" /></div></div>
+                <div className="hero-header">
+                  <div>
+                    <div className="hero-label">Seed Capital Baseline</div>
+                    <div className="hero-balance"><Amount minor={overview?.oracle?.seed_total} size="xl" /></div>
+                    <div className="hero-sub">Invariant conservation proof across independent views</div>
+                  </div>
+                  <div className="hero-metrics">
+                    <div className="hero-metric"><div className="kpi-label">Stored Balances</div><div style={{ marginTop: 4 }}><Amount minor={overview?.oracle?.stored_total} size="lg" /></div></div>
+                    <div className="hero-metric"><div className="kpi-label">Oracle Reconstructed</div><div style={{ marginTop: 4 }}><Amount minor={overview?.oracle?.oracle_total} size="lg" /></div></div>
+                    <div className="hero-metric"><div className="kpi-label">Journal-Derived</div><div style={{ marginTop: 4 }}><Amount minor={overview?.oracle?.journal_derived_total} size="lg" /></div></div>
+                  </div>
                 </div>
 
                 <div className="ledger-split">
@@ -743,9 +773,9 @@ export default function App() {
                   </div>
 
                   {dryRunRes && (
-                    <div style={{ marginBottom: 12, background: "var(--bg-obsidian)", padding: 10, borderRadius: 6, border: "1px solid var(--border)" }}>
-                      <div className="kpi-label">Dry Run Preview ({dryRunRes.planned_actions_count} planned)</div>
-                      <pre style={{ margin: "6px 0 0", fontSize: 11 }}>{JSON.stringify(dryRunRes.planned_actions, null, 2)}</pre>
+                    <div style={{ marginBottom: 12, background: "var(--bg-canvas)", padding: 12, borderRadius: 8, border: "1px solid var(--border)" }}>
+                      <div className="kpi-label" style={{ marginBottom: 6 }}>Dry Run Preview ({dryRunRes.planned_actions_count} planned)</div>
+                      <pre className="code-inlay">{JSON.stringify(dryRunRes.planned_actions, null, 2)}</pre>
                     </div>
                   )}
 
@@ -797,7 +827,7 @@ export default function App() {
                   {csvOpen && (
                     <div>
                       <textarea rows={4} style={{ width: "100%", fontFamily: "JetBrains Mono", fontSize: 11.5 }} value={csvText} onChange={(e) => setCsvText(e.target.value)} />
-                      {csvRes && <pre style={{ marginTop: 8, fontSize: 11.5, background: "var(--bg-obsidian)", padding: 10, borderRadius: 6 }}>{JSON.stringify(csvRes, null, 2)}</pre>}
+                      {csvRes && <pre className="code-inlay" style={{ marginTop: 8 }}>{JSON.stringify(csvRes, null, 2)}</pre>}
                     </div>
                   )}
                 </div>
@@ -900,10 +930,10 @@ export default function App() {
                     </button>
                     <div style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
                       <strong>Real OS Process Crash / Restart (CLI):</strong>
-                      <pre style={{ margin: "4px 0 0", background: "var(--bg-obsidian)", padding: 8, borderRadius: 6 }}>python scripts/run_local.py restart processor</pre>
+                      <pre className="code-inlay" style={{ marginTop: 4 }}>python scripts/run_local.py restart processor</pre>
                     </div>
                     {infraLog && (
-                      <pre style={{ margin: 0, fontSize: 11, background: "var(--bg-obsidian)", padding: 8, borderRadius: 6, maxHeight: 150, overflow: "auto" }}>
+                      <pre className="code-inlay" style={{ maxHeight: 150 }}>
                         {JSON.stringify(infraLog, null, 2)}
                       </pre>
                     )}
@@ -920,18 +950,20 @@ export default function App() {
                     <span className="panel-title">Independent Invariant Matrix</span>
                     {overview?.oracle?.passed ? badge("PASSED") : badge("FAIL")}
                   </div>
-                  <table>
-                    <thead><tr><th>Invariant</th><th>Check</th></tr></thead>
-                    <tbody>
-                      <tr><td className="mono">INV-1</td><td>Exact account, direction &amp; amount per confirmed op; 0 for declined</td></tr>
-                      <tr><td className="mono">INV-2</td><td>Zero-sum journal pairs; stored == oracle == journal balances</td></tr>
-                      <tr><td className="mono">INV-3</td><td>Global conservation (<Amount minor={overview?.oracle?.seed_total} size="sm" />), non-negative, no orphans</td></tr>
-                      <tr><td className="mono">INV-4</td><td>Unique canonical effect per <code>(payer_id, idempotency_key)</code></td></tr>
-                      <tr><td className="mono">INV-5</td><td>Linked compensations; zero silent loss of accepted requests</td></tr>
-                      <tr><td className="mono">INV-6</td><td>Merchant projections match processor evidence &amp; versions</td></tr>
-                    </tbody>
-                  </table>
-                  {tamperRes && <pre style={{ marginTop: 10, fontSize: 11, background: "var(--bg-obsidian)", padding: 10, borderRadius: 6 }}>{JSON.stringify(tamperRes, null, 2)}</pre>}
+                  <div className="table-wrap">
+                    <table>
+                      <thead><tr><th>Invariant</th><th>Check</th></tr></thead>
+                      <tbody>
+                        <tr><td className="mono">INV-1</td><td className="wrap-col">Exact account, direction &amp; amount per confirmed op; 0 for declined</td></tr>
+                        <tr><td className="mono">INV-2</td><td className="wrap-col">Zero-sum journal pairs; stored == oracle == journal balances</td></tr>
+                        <tr><td className="mono">INV-3</td><td className="wrap-col">Global conservation (<Amount minor={overview?.oracle?.seed_total} size="sm" />), non-negative, no orphans</td></tr>
+                        <tr><td className="mono">INV-4</td><td className="wrap-col">Unique canonical effect per <code>(payer_id, idempotency_key)</code></td></tr>
+                        <tr><td className="mono">INV-5</td><td className="wrap-col">Linked compensations; zero silent loss of accepted requests</td></tr>
+                        <tr><td className="mono">INV-6</td><td className="wrap-col">Merchant projections match processor evidence &amp; versions</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  {tamperRes && <pre className="code-inlay" style={{ marginTop: 10 }}>{JSON.stringify(tamperRes, null, 2)}</pre>}
                 </div>
 
                 <div className="panel">
@@ -941,11 +973,11 @@ export default function App() {
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 8 }}>
                     Offline verifier CLI:
-                    <pre style={{ margin: "4px 0", background: "var(--bg-obsidian)", padding: 8, borderRadius: 6 }}>python scripts/verify_passport.py &lt;passport.json&gt;</pre>
+                    <pre className="code-inlay" style={{ margin: "4px 0" }}>python scripts/verify_passport.py &lt;passport.json&gt;</pre>
                     <strong>Scope:</strong> Verifies internal hash &amp; accounting consistency only (<code>INTERNAL_CONSISTENCY_ONLY</code>), not external third-party notarization.
                   </div>
                   {passport && (
-                    <pre style={{ margin: 0, fontSize: 11, background: "var(--bg-obsidian)", padding: 10, borderRadius: 6, maxHeight: 240, overflow: "auto" }}>
+                    <pre className="code-inlay" style={{ maxHeight: 240 }}>
                       {JSON.stringify({ canonical_op_id: passport.canonical_op_id, passport_sha256: passport.passport_sha256, audit_events: passport.audit_events_for_op?.length }, null, 2)}
                     </pre>
                   )}
@@ -966,14 +998,14 @@ export default function App() {
                   {benchData?.status === "VERIFIED" ? (
                     <div className="grid" style={{ gap: 14 }}>
                       <div className="grid grid-2">
-                        <div className="panel" style={{ background: "var(--bg-obsidian)" }}>
+                        <div className="panel" style={{ background: "var(--bg-canvas)" }}>
                           <div className="kpi-label" style={{ marginBottom: 8 }}>Duplicate Financial Effects (150 Ops)</div>
                           <div style={{ fontSize: 11.5, marginBottom: 4 }}>Naive Baseline ({benchData.data.aggregates.naive_baseline.total_duplicate_effects})</div>
                           <div className="bar-track" style={{ marginBottom: 8 }}><div className="bar-fill" style={{ width: "100%", background: "var(--crimson)" }} /></div>
                           <div style={{ fontSize: 11.5, marginBottom: 4 }}>LEDGERLOCK ({benchData.data.aggregates.ledgerlock.total_duplicate_effects})</div>
                           <div className="bar-track"><div className="bar-fill" style={{ width: "2%", background: "var(--sage)" }} /></div>
                         </div>
-                        <div className="panel" style={{ background: "var(--bg-obsidian)" }}>
+                        <div className="panel" style={{ background: "var(--bg-canvas)" }}>
                           <div className="kpi-label" style={{ marginBottom: 8 }}>Lost Durably Accepted Requests (150 Ops)</div>
                           <div style={{ fontSize: 11.5, marginBottom: 4 }}>Naive Baseline ({benchData.data.aggregates.naive_baseline.total_lost_accepted})</div>
                           <div className="bar-track" style={{ marginBottom: 8 }}><div className="bar-fill" style={{ width: "100%", background: "var(--crimson)" }} /></div>
@@ -1007,7 +1039,7 @@ export default function App() {
                     <span className="panel-title">Evidence-Backed Incident Postmortem</span>
                     {postmortem && <button className="btn secondary" onClick={() => downloadJson(postmortem, "ledgerlock_incident_postmortem.json")}>Export Postmortem JSON</button>}
                   </div>
-                  <pre style={{ margin: 0, fontSize: 11.5, background: "var(--bg-obsidian)", padding: 10, borderRadius: 6, maxHeight: 220, overflow: "auto" }}>
+                  <pre className="code-inlay" style={{ maxHeight: 220 }}>
                     {JSON.stringify(postmortem, null, 2)}
                   </pre>
                 </div>

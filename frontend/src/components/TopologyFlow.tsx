@@ -39,15 +39,12 @@ function ServiceNode({ data, selected }: NodeProps<Node<ServiceNodeData>>) {
       : "var(--sage)";
 
   return (
-    <div
-      className={`rf-node ${selected ? "rf-node-selected" : ""}`}
-      style={{ borderColor: selected ? "var(--steel)" : undefined }}
-    >
+    <div className={`rf-node ${selected ? "rf-node-selected" : ""}`}>
       <Handle type="target" position={Position.Left} className="rf-handle" />
       <div className="rf-node-head">
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <Icon size={13} strokeWidth={1.6} style={{ color: "var(--text-secondary)" }} />
-          <span style={{ fontWeight: 600, fontSize: 12 }}>{data.label}</span>
+          <Icon size={13} strokeWidth={1.7} style={{ color: "var(--indigo)" }} />
+          <span style={{ fontWeight: 600, fontSize: 12, color: "var(--text-primary)" }}>{data.label}</span>
         </div>
         <span
           style={{
@@ -93,7 +90,7 @@ export function TopologyFlow({
     const el = wrapRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      rfRef.current?.fitView({ padding: 0.14 });
+      rfRef.current?.fitView({ padding: 0.24 });
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -126,7 +123,7 @@ export function TopologyFlow({
       {
         id: "merchant_b",
         type: "service",
-        position: { x: 10, y: 128 },
+        position: { x: 10, y: 130 },
         data: {
           id: "merchant_b",
           label: "Merchant B",
@@ -142,7 +139,7 @@ export function TopologyFlow({
       {
         id: "processor",
         type: "service",
-        position: { x: 275, y: 72 },
+        position: { x: 275, y: 73 },
         data: {
           id: "processor",
           label: "Processor Ledger",
@@ -156,7 +153,7 @@ export function TopologyFlow({
       {
         id: "reconciler",
         type: "service",
-        position: { x: 535, y: 72 },
+        position: { x: 535, y: 73 },
         data: {
           id: "reconciler",
           label: "HTTP Reconciler",
@@ -181,12 +178,12 @@ export function TopologyFlow({
         animated: maOnline && pOnline && !aPart,
         label: aPart ? "PARTITION" : "Outbox",
         style: {
-          stroke: !maOnline || !pOnline ? "#f87171" : aPart ? "#fbbf24" : "#3b82f6",
-          strokeWidth: 1.6,
+          stroke: !maOnline || !pOnline ? "#dc2626" : aPart ? "#d97706" : "#4f46e5",
+          strokeWidth: 1.7,
           strokeDasharray: aPart ? "4 4" : undefined,
         },
-        labelStyle: { fill: aPart ? "#fbbf24" : "#64748b", fontSize: 10, fontFamily: "JetBrains Mono" },
-        labelBgStyle: { fill: "#07080b", fillOpacity: 0.9 },
+        labelStyle: { fill: aPart ? "#b45309" : "#64748b", fontSize: 10, fontFamily: "JetBrains Mono" },
+        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
       },
       {
         id: "e-mb-proc",
@@ -195,12 +192,12 @@ export function TopologyFlow({
         animated: mbOnline && pOnline && !bPart,
         label: bPart ? "PARTITION" : "Outbox",
         style: {
-          stroke: !mbOnline || !pOnline ? "#f87171" : bPart ? "#fbbf24" : "#3b82f6",
-          strokeWidth: 1.6,
+          stroke: !mbOnline || !pOnline ? "#dc2626" : bPart ? "#d97706" : "#4f46e5",
+          strokeWidth: 1.7,
           strokeDasharray: bPart ? "4 4" : undefined,
         },
-        labelStyle: { fill: bPart ? "#fbbf24" : "#64748b", fontSize: 10, fontFamily: "JetBrains Mono" },
-        labelBgStyle: { fill: "#07080b", fillOpacity: 0.9 },
+        labelStyle: { fill: bPart ? "#b45309" : "#64748b", fontSize: 10, fontFamily: "JetBrains Mono" },
+        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
       },
       {
         id: "e-proc-rec",
@@ -208,9 +205,9 @@ export function TopologyFlow({
         target: "reconciler",
         animated: pOnline,
         label: "Oracle",
-        style: { stroke: pOnline ? "#34d399" : "#f87171", strokeWidth: 1.5 },
+        style: { stroke: pOnline ? "#059669" : "#dc2626", strokeWidth: 1.6 },
         labelStyle: { fill: "#64748b", fontSize: 10, fontFamily: "JetBrains Mono" },
-        labelBgStyle: { fill: "#07080b", fillOpacity: 0.9 },
+        labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
       },
     ];
   }, [linkA, linkB, maOnline, mbOnline, pOnline]);
@@ -221,7 +218,7 @@ export function TopologyFlow({
     <div>
       <div
         ref={wrapRef}
-        style={{ height: 235, background: "var(--bg-obsidian)", borderRadius: 6, border: "1px solid var(--border)" }}
+        style={{ height: 240, background: "var(--bg-canvas)", borderRadius: 10, border: "1px solid var(--border)" }}
       >
         <ReactFlow
           nodes={nodes}
@@ -229,44 +226,48 @@ export function TopologyFlow({
           nodeTypes={nodeTypes}
           onInit={(inst) => {
             rfRef.current = inst;
-            inst.fitView({ padding: 0.14 });
+            inst.fitView({ padding: 0.24 });
           }}
           onNodeClick={(_, node) => setSelectedNodeId(node.id)}
           fitView
-          fitViewOptions={{ padding: 0.14 }}
+          fitViewOptions={{ padding: 0.24 }}
           minZoom={0.3}
           proOptions={{ hideAttribution: true }}
           nodesDraggable={false}
           zoomOnScroll={false}
           panOnDrag={false}
         >
-          <Background color="rgba(255,255,255,0.035)" gap={18} size={1} />
+          <Background color="#e2e8f0" gap={20} size={1} />
         </ReactFlow>
       </div>
       {activeNodeInfo && (
         <div
           className="mono"
           style={{
-            marginTop: 8,
-            padding: "7px 10px",
-            background: "var(--bg-obsidian)",
+            marginTop: 10,
+            padding: "8px 12px",
+            background: "var(--bg-canvas)",
             border: "1px solid var(--border)",
-            borderRadius: 5,
+            borderRadius: 8,
             fontSize: 11,
             display: "flex",
             justifyContent: "space-between",
+            alignItems: "center",
             flexWrap: "wrap",
             gap: 8,
             color: "var(--text-secondary)",
-            wordBreak: "break-all",
-            overflowWrap: "anywhere",
           }}
         >
           <span>
             <ShieldCheck size={12} style={{ verticalAlign: "-2px", marginRight: 5, color: "var(--sage)" }} />
-            <strong>{activeNodeInfo.label}</strong> · {activeNodeInfo.url}
+            <strong style={{ color: "var(--text-primary)" }}>{activeNodeInfo.label}</strong> · {activeNodeInfo.url}
           </span>
-          <span>Store: {activeNodeInfo.health?.db_path ?? "—"}</span>
+          <span
+            title={activeNodeInfo.health?.db_path ?? ""}
+            style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+          >
+            Store: {activeNodeInfo.health?.db_path ?? "—"}
+          </span>
         </div>
       )}
     </div>
