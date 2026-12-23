@@ -291,8 +291,104 @@ def test_lost_ack_reconciliation_and_real_process_restart(cluster):
         time.sleep(0.3)
     assert final_status == "CONFIRMED"
 
-    # 3. Staged mismatch observation -> REVIEW_REQUIRED
-    stg = httpx.post(f"{urls['gateway']}/api/chaos/stage-mismatch", json={}, timeout=5.0).json()
+    # 3. Staged unlabeled contradictory observation -> Reconciler derives PAYLOAD_CONFLICT / REVIEW_REQUIRED
+    stg = httpx.post(
+        f"{urls['gateway']}/api/chaos/stage-mismatch",
+        json={
+            "canonical_op_id": op_id,
+            "merchant_id": "merchant_a",
+            "observed": {"canonical_op_id": op_id, "amount": 99999, "status": "CONFIRMED"},
+            "reason": "Contradictory amount observed on external feed",
+        },
+        timeout=5.0,
+    ).json()
     assert stg["reconcile_summary"]["review_required_count"] >= 1
+    assert any(c["classification"] == "PAYLOAD_CONFLICT" for c in stg["reconcile_summary"]["cases"])
 
     assert_oracle_clean(urls["gateway"])
+
+
+def test_real_processor_crash_before_and_after_commit_and_stale_replay(cluster):
+    urls = cluster["urls"]
+    procs = cluster["procs"]
+
+    def restart_processor() -> int:
+        procs["processor"] = spawn_service(
+            "backend.processor.app:app",
+            cluster["ports"]["processor"],
+            {**cluster["common_urls"], "PROCESSOR_DB_PATH": str(cluster["tmp_path"] / "processor.db")},
+            cluster["tmp_path"],
+        )
+        return httpx.get(f"{urls['processor']}/health", timeout=5.0).json()["pid"]
+
+    pid_0 = httpx.get(f"{urls['processor']}/health", timeout=5.0).json()["pid"]
+
+    # 1. Real OS exit BEFORE_COMMIT
+    httpx.post(f"{urls['processor']}/faults", json={"crash_point": "REAL_EXIT_BEFORE_COMMIT"}, timeout=5.0).raise_for_status()
+    r1 = httpx.post(
+        f"{urls['merchant_a']}/payments",
+        json={"payer_id": "acc_alice", "payee_id": "acc_merch_a", "amount": 2500, "currency": "FNR", "idempotency_key": "proc-crash-before"},
+        timeout=5.0,
+    )
+    assert r1.status_code == 202
+    assert procs["processor"].wait(timeout=5) != 0  # Processor process genuinely crashed!
+
+    pid_1 = restart_processor()
+    assert pid_1 != pid_0
+    # Before merchant retries, processor has 0 decisions (uncommitted TX rolled back)
+    # Wait for merchant outbox recovery to deliver once processor is back up
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        p1 = httpx.get(f"{urls['merchant_a']}/requests/{r1.json()['merchant_req_id']}", timeout=5.0).json()
+        if p1["status"] == "CONFIRMED":
+            break
+        time.sleep(0.3)
+    assert p1["status"] == "CONFIRMED"
+
+    # 2. Real OS exit AFTER_COMMIT_BEFORE_ACK
+    httpx.post(f"{urls['processor']}/faults", json={"crash_point": "REAL_EXIT_AFTER_COMMIT"}, timeout=5.0).raise_for_status()
+    r2 = httpx.post(
+        f"{urls['merchant_a']}/payments",
+        json={"payer_id": "acc_alice", "payee_id": "acc_merch_a", "amount": 3500, "currency": "FNR", "idempotency_key": "proc-crash-after"},
+        timeout=5.0,
+    )
+    assert r2.status_code == 202
+    assert procs["processor"].wait(timeout=5) != 0  # Processor committed, then crashed before ACK!
+
+    pid_2 = restart_processor()
+    assert pid_2 != pid_1
+    # Preserved processor.db already has CONFIRMED decision
+    dec2 = httpx.get(f"{urls['processor']}/decisions/{r2.json()['canonical_op_id']}", timeout=5.0).json()
+    assert dec2["status"] == "CONFIRMED"
+
+    # Reconcile or outbox recovery completes without duplicate debit
+    httpx.post(f"{urls['gateway']}/api/reconcile", timeout=5.0).raise_for_status()
+    p2 = httpx.get(f"{urls['merchant_a']}/requests/{r2.json()['merchant_req_id']}", timeout=5.0).json()
+    assert p2["status"] == "CONFIRMED"
+
+    # 3. Reverse r2 and replay stale CONFIRMED v1 callback -> STALE_REJECTED
+    rev = httpx.post(
+        f"{urls['merchant_a']}/payments",
+        json={
+            "payer_id": "acc_alice",
+            "payee_id": "acc_merch_a",
+            "amount": 3500,
+            "currency": "FNR",
+            "op_type": "REVERSAL",
+            "original_op_id": r2.json()["canonical_op_id"],
+            "idempotency_key": "proc-crash-after-rev",
+        },
+        timeout=5.0,
+    )
+    assert rev.status_code == 200 and rev.json()["status"] == "CONFIRMED"
+    # Sync v2 REVERSED to merchant_a
+    httpx.post(f"{urls['gateway']}/api/reconcile", timeout=5.0).raise_for_status()
+
+    stale_cb = httpx.post(f"{urls['merchant_a']}/callbacks/decision", json=dec2, timeout=5.0).json()
+    assert stale_cb["outcome"] in ("STALE_REJECTED", "DEDUPED")
+    p2_after = httpx.get(f"{urls['merchant_a']}/requests/{r2.json()['merchant_req_id']}", timeout=5.0).json()
+    assert p2_after["status"] == "REVERSED" and p2_after["decision_version"] == 2
+
+    oracle = assert_oracle_clean(urls["gateway"])
+    # Alice paid 2500 (confirmed) + 3500 (reversed) -> net 2500 spent
+    assert oracle["stored_balances"]["acc_alice"] == DEFAULT_SEED_ACCOUNTS["acc_alice"] - 2500

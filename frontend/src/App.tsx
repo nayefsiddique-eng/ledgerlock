@@ -286,6 +286,33 @@ export default function App() {
         <div className="grid grid-2">
           <div className="card">
             <h2>Independent Nodes &amp; Link State</h2>
+            <svg viewBox="0 0 460 170" width="100%" style={{ background: "var(--surface-2)", borderRadius: 8, marginBottom: 12, border: "1px solid var(--border)" }} aria-label="Network Topology Diagram">
+              {(topology?.links || []).map((l: any, idx: number) => {
+                const y = idx === 0 ? 45 : 125;
+                const active = !l.send_partitioned && !l.receive_partitioned;
+                return (
+                  <g key={l.source}>
+                    <line
+                      x1="135" y1={y} x2="315" y2="85"
+                      stroke={active ? "#3b82f6" : "#f59e0b"}
+                      strokeWidth="2.5"
+                      strokeDasharray={active ? "6 4" : "3 6"}
+                    >
+                      {active && (
+                        <animate attributeName="stroke-dashoffset" from="20" to="0" dur="1.4s" repeatCount="indefinite" />
+                      )}
+                    </line>
+                  </g>
+                );
+              })}
+              <rect x="16" y="22" width="120" height="44" rx="8" fill="#111827" stroke={overview?.nodes?.merchant_a?.online ? "#10b981" : "#ef4444"} strokeWidth="1.5" />
+              <text x="76" y="48" fill="#e2e8f0" fontSize="12" textAnchor="middle">Merchant A (:8101)</text>
+              <rect x="16" y="102" width="120" height="44" rx="8" fill="#111827" stroke={overview?.nodes?.merchant_b?.online ? "#10b981" : "#ef4444"} strokeWidth="1.5" />
+              <text x="76" y="128" fill="#e2e8f0" fontSize="12" textAnchor="middle">Merchant B (:8102)</text>
+              <rect x="315" y="58" width="130" height="54" rx="8" fill="#111827" stroke={overview?.nodes?.processor?.online ? "#3b82f6" : "#ef4444"} strokeWidth="2" />
+              <text x="380" y="82" fill="#93c5fd" fontSize="12" fontWeight="600" textAnchor="middle">Processor (:8100)</text>
+              <text x="380" y="99" fill="#94a3b8" fontSize="10" textAnchor="middle">SQLite WAL Ledger</text>
+            </svg>
             <div className="grid" style={{ gap: 10 }}>
               {(topology?.nodes || []).map((n: any) => (
                 <div
@@ -477,8 +504,11 @@ export default function App() {
                   <tr><td>Total Logical Ops</td><td>{benchData.data.aggregates.naive_baseline.total_logical_ops}</td><td>{benchData.data.aggregates.ledgerlock.total_logical_ops}</td></tr>
                   <tr><td>Duplicate Financial Effects</td><td>{benchData.data.aggregates.naive_baseline.total_duplicate_effects}</td><td><strong>{benchData.data.aggregates.ledgerlock.total_duplicate_effects}</strong></td></tr>
                   <tr><td>Lost Accepted Requests</td><td>{benchData.data.aggregates.naive_baseline.total_lost_accepted}</td><td><strong>{benchData.data.aggregates.ledgerlock.total_lost_accepted}</strong></td></tr>
+                  <tr><td>Unresolved Pending / Intentional Review</td><td>{benchData.data.aggregates.naive_baseline.total_unresolved_pending_ops ?? 0} / 0</td><td><strong>{benchData.data.aggregates.ledgerlock.total_unresolved_pending_ops ?? 0} / {benchData.data.aggregates.ledgerlock.total_intentional_review_cases ?? 0}</strong></td></tr>
+                  <tr><td>Partition Accepted / Auth During / Recovered After</td><td>{benchData.data.aggregates.naive_baseline.partition_accepted ?? 0} / 0 / 0</td><td><strong>{benchData.data.aggregates.ledgerlock.partition_accepted ?? 0} / {benchData.data.aggregates.ledgerlock.partition_authorized_during ?? 0} / {benchData.data.aggregates.ledgerlock.partition_recovered_after ?? 0}</strong></td></tr>
                   <tr><td>Balance Discrepancy Accounts</td><td>{benchData.data.aggregates.naive_baseline.total_balance_discrepancy_accounts}</td><td><strong>{benchData.data.aggregates.ledgerlock.total_balance_discrepancy_accounts}</strong></td></tr>
                   <tr><td>Absolute Balance Error (FNR minor)</td><td>{benchData.data.aggregates.naive_baseline.total_balance_abs_error_minor}</td><td><strong>{benchData.data.aggregates.ledgerlock.total_balance_abs_error_minor}</strong></td></tr>
+                  <tr><td>Avg Recovery Time (sec)</td><td>{benchData.data.aggregates.naive_baseline.avg_recovery_time_sec ?? 0}</td><td>{benchData.data.aggregates.ledgerlock.avg_recovery_time_sec ?? 0}</td></tr>
                   <tr><td>Avg p50 / p95 Latency (ms)</td><td>{benchData.data.aggregates.naive_baseline.avg_p50_latency_ms} / {benchData.data.aggregates.naive_baseline.avg_p95_latency_ms}</td><td>{benchData.data.aggregates.ledgerlock.avg_p50_latency_ms} / {benchData.data.aggregates.ledgerlock.avg_p95_latency_ms}</td></tr>
                   <tr><td>Avg Throughput (ops/sec)</td><td>{benchData.data.aggregates.naive_baseline.avg_throughput_ops_sec}</td><td>{benchData.data.aggregates.ledgerlock.avg_throughput_ops_sec}</td></tr>
                 </tbody>

@@ -43,13 +43,13 @@ def evaluate_oracle(
     journal_entries: list[dict[str, Any]],
     merchant_projections: Optional[dict[str, list[dict[str, Any]]]] = None,
     accepted_request_keys: Optional[set[tuple[str, str]]] = None,
+    require_terminal: bool = False,
 ) -> OracleReport:
     """Independently reconstruct expected balances and verify all 6 LEDGERLOCK invariants."""
     violations: list[str] = []
     expected = dict(seed_accounts)
     journal_bal = dict(seed_accounts)
 
-    # Index decisions by canonical_op_id
     decisions_by_op: dict[str, dict[str, Any]] = {}
     seen_idem_keys: dict[tuple[str, str], str] = {}
 
@@ -110,11 +110,9 @@ def evaluate_oracle(
             violations.append(
                 f"INV-5: Original {orig_id} has status {orig.get('status')}, expected REVERSED"
             )
-        # Compensation reverses the original flow: original payer receives, original payee pays
         expected[orig["payer_id"]] += orig["amount"]
         expected[orig["payee_id"]] -= orig["amount"]
 
-    # Check every REVERSED original has a matching confirmed reversal
     for op_id, dec in confirmed_payments.items():
         if dec["status"] == "REVERSED" and op_id not in reversed_originals:
             violations.append(
@@ -133,7 +131,7 @@ def evaluate_oracle(
             journal_bal[acc_id] += delta
         entries_by_op.setdefault(op_id, []).append(entry)
 
-    # INV-1 & INV-2 & INV-3 on journal entries
+    # INV-1 & INV-2: Verify exact account identity, direction, and amount of every debit/credit
     expected_journal_ops = set(confirmed_payments.keys()) | set(confirmed_reversals.keys())
     for op_id in expected_journal_ops:
         rows = entries_by_op.get(op_id, [])
@@ -145,11 +143,20 @@ def evaluate_oracle(
         deltas = [r["delta"] for r in rows]
         if sum(deltas) != 0:
             violations.append(f"INV-2: Journal entries for {op_id} do not net to zero: {deltas}")
+
         dec = decisions_by_op[op_id]
         amt = dec["amount"]
-        if sorted(deltas) != [-amt, amt]:
+        actual_pairs = sorted((r["account_id"], r["delta"]) for r in rows)
+        if dec["op_type"] == "PAYMENT":
+            expected_pairs = sorted([(dec["payer_id"], -amt), (dec["payee_id"], amt)])
+        else:
+            orig = confirmed_payments.get(dec.get("original_op_id", ""), dec)
+            expected_pairs = sorted([(orig["payer_id"], amt), (orig["payee_id"], -amt)])
+
+        if actual_pairs != expected_pairs:
             violations.append(
-                f"INV-1: Journal deltas for {op_id} are {deltas}, expected [-{amt}, {amt}]"
+                f"INV-1: Journal account/direction/amount mismatch for {op_id}: "
+                f"actual={actual_pairs}, expected={expected_pairs}"
             )
 
     for op_id, rows in entries_by_op.items():
@@ -161,7 +168,7 @@ def evaluate_oracle(
             violations.append(f"INV-1: Non-confirmed op {op_id} has journal entries")
 
     # Compare stored_accounts vs expected vs journal_bal
-    for acc_id, seed_amt in seed_accounts.items():
+    for acc_id in seed_accounts:
         stored_amt = stored_accounts.get(acc_id)
         if stored_amt is None:
             violations.append(f"INV-3: Missing stored account {acc_id}")
@@ -188,22 +195,35 @@ def evaluate_oracle(
             f"oracle={oracle_total}, journal={journal_total}"
         )
 
-    # INV-5: accepted requests not silently lost
+    # INV-5: accepted requests not silently lost (check processor decisions AND merchant projections)
+    proj_keys: set[tuple[str, str]] = set()
+    if merchant_projections:
+        for projs in merchant_projections.values():
+            for p in projs:
+                proj_keys.add((p["payer_id"], p["idempotency_key"]))
+
     if accepted_request_keys is not None:
         for pair in accepted_request_keys:
             if pair not in seen_idem_keys:
                 violations.append(f"INV-5: Accepted request {pair} missing from processor decisions")
+            if merchant_projections is not None and pair not in proj_keys:
+                violations.append(f"INV-5: Accepted request {pair} missing from merchant projections")
 
-    # INV-6: every CONFIRMED/REVERSED merchant projection has matching authoritative decision
+    # INV-6: every merchant projection matches authoritative decision
     if merchant_projections:
         for m_name, projs in merchant_projections.items():
             for proj in projs:
-                if proj["status"] in ("CONFIRMED", "REVERSED"):
-                    op_id = proj.get("canonical_op_id")
+                op_id = proj.get("canonical_op_id")
+                p_status = proj["status"]
+                if require_terminal and p_status == "PENDING":
+                    violations.append(
+                        f"INV-5: {m_name} projection {proj.get('merchant_req_id')} remains unresolved PENDING"
+                    )
+                if p_status in ("CONFIRMED", "FAILED", "REVERSED"):
                     dec = decisions_by_op.get(op_id) if op_id else None
                     if not dec:
                         violations.append(
-                            f"INV-6: {m_name} projection {proj.get('merchant_req_id')} is {proj['status']} "
+                            f"INV-6: {m_name} projection {proj.get('merchant_req_id')} is {p_status} "
                             f"without authoritative decision {op_id}"
                         )
                         continue
@@ -211,14 +231,22 @@ def evaluate_oracle(
                         violations.append(
                             f"INV-6: {m_name} projection {op_id} payload_hash mismatch"
                         )
-                    proj_ver = proj.get("decision_version", 0)
-                    if proj_ver > dec["decision_version"]:
+                    proj_ver = int(proj.get("decision_version", 0))
+                    if proj_ver > int(dec["decision_version"]):
                         violations.append(
                             f"INV-6: {m_name} projection {op_id} version {proj_ver} > processor {dec['decision_version']}"
                         )
-                    if proj["status"] == "REVERSED" and dec["status"] != "REVERSED":
+                    if p_status == "CONFIRMED" and dec["status"] not in ("CONFIRMED", "REVERSED"):
                         violations.append(
-                            f"INV-6: {m_name} projection {op_id} REVERSED but processor is {dec['status']}"
+                            f"INV-6: {m_name} projection {op_id} is CONFIRMED but processor decision is {dec['status']}"
+                        )
+                    elif p_status == "FAILED" and dec["status"] != "FAILED":
+                        violations.append(
+                            f"INV-6: {m_name} projection {op_id} is FAILED but processor decision is {dec['status']}"
+                        )
+                    elif p_status == "REVERSED" and dec["status"] != "REVERSED":
+                        violations.append(
+                            f"INV-6: {m_name} projection {op_id} is REVERSED but processor decision is {dec['status']}"
                         )
 
     return OracleReport(

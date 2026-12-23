@@ -91,20 +91,20 @@ def build_pptx() -> Path:
         (
             "Live Chaos Lab & Guided Demo (Seed 42)",
             [
-                "Verified in scripts/demo.py --seed 42 --start-cluster (37.08s):",
+                "Verified in scripts/demo.py --seed 42 --start-cluster (55.784s, 9/9 phases):",
                 "  - Cross-merchant replay deduped; conflicting amount rejected (HTTP 409).",
                 "  - Concurrent Merchant A vs B overspend attempt -> 1 CONFIRMED, 1 FAILED.",
                 "  - Lost ACK -> Merchant PENDING vs Processor CONFIRMED -> Reconciler AUTO_RESOLVED.",
-                "  - Real OS process kill & restart preserves outbox; staged mismatch quarantined (REVIEW_REQUIRED).",
+                "  - Real processor os._exit(1) crashes (before & after commit) + restart on preserved DB + stale replay rejected.",
             ],
         ),
         (
-            "Measured Paired Benchmark (3 Seeds x 100 Logical Ops = 300 Ops)",
+            "Measured Distributed E2E HTTP Benchmark (3 Seeds x 50 Ops = 150 Ops)",
             [
                 f"Naive Baseline: {naive['total_duplicate_effects']} duplicate effects ({naive['total_duplicate_amount_minor']} FNR), "
                 f"{naive['total_lost_accepted']} lost requests, {naive['total_balance_abs_error_minor']} FNR balance error.",
                 f"LEDGERLOCK: {ll['total_duplicate_effects']} duplicate effects, {ll['total_lost_accepted']} lost requests, "
-                f"{ll['total_balance_abs_error_minor']} FNR balance error (0 conservation/negative violations).",
+                f"{ll['total_balance_abs_error_minor']} FNR balance error ({ll['partition_recovered_after']}/{ll['partition_accepted']} partition recovered).",
                 f"Honest Latency Trade-off: Avg p50/p95 {ll['avg_p50_latency_ms']}/{ll['avg_p95_latency_ms']} ms vs "
                 f"{naive['avg_p50_latency_ms']}/{naive['avg_p95_latency_ms']} ms.",
             ],

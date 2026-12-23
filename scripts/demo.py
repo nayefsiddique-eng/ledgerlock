@@ -46,6 +46,7 @@ def run_demo(
     ma_url: str,
     mb_url: str,
     gw_url: str,
+    manage_cluster: bool = False,
 ) -> dict[str, Any]:
     t0 = time.time()
     phases: list[dict[str, Any]] = []
@@ -137,7 +138,8 @@ def run_demo(
     assert proj_after["status"] == "CONFIRMED"
     record("6_lost_ack_reconciliation", {"before": "PENDING", "processor": proc_dec["status"], "after": proj_after["status"], "cases": rec_res["auto_resolved_count"]})
 
-    # 7. Controlled Reversal
+    # 7. Controlled Reversal + Stale v1 Event Replay
+    orig_dec_v1 = httpx.get(f"{proc_url}/decisions/{p1['canonical_op_id']}", timeout=5.0).json()
     r_rev = httpx.post(
         f"{ma_url}/payments",
         json={
@@ -152,14 +154,63 @@ def run_demo(
         timeout=5.0,
     ).json()
     assert r_rev["status"] == "CONFIRMED"
-    record("7_controlled_reversal", {"reversal": r_rev})
+    httpx.post(f"{gw_url}/api/reconcile", timeout=5.0).raise_for_status()
+    stale_cb = httpx.post(f"{ma_url}/callbacks/decision", json=orig_dec_v1, timeout=5.0).json()
+    assert stale_cb["outcome"] in ("STALE_REJECTED", "DEDUPED")
+    record("7_controlled_reversal_and_stale_replay", {"reversal": r_rev, "stale_replay": stale_cb})
 
-    # 8. Staged mismatch + non-destructive audit tamper test
-    stg = httpx.post(f"{gw_url}/api/chaos/stage-mismatch", json={}, timeout=5.0).json()
+    # 8. Real Processor Crash (Before & After Commit) + Restart on Preserved DB
+    if manage_cluster:
+        pid_before = httpx.get(f"{proc_url}/health", timeout=5.0).json()["pid"]
+        httpx.post(f"{proc_url}/faults", json={"crash_point": "REAL_EXIT_BEFORE_COMMIT"}, timeout=5.0).raise_for_status()
+        r_cb = httpx.post(
+            f"{ma_url}/payments",
+            json={"payer_id": "acc_alice", "payee_id": "acc_merch_a", "amount": 1200, "currency": "FNR", "idempotency_key": f"demo-{seed}-real-before"},
+            timeout=5.0,
+        )
+        assert r_cb.status_code == 202
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "run_local.py"), "restart", "processor"], check=True)
+        pid_mid = httpx.get(f"{proc_url}/health", timeout=5.0).json()["pid"]
+        assert pid_mid != pid_before
+        cb_done = wait_until(
+            lambda: (lambda d: d if d["status"] == "CONFIRMED" else None)(
+                httpx.get(f"{ma_url}/requests/{r_cb.json()['merchant_req_id']}", timeout=5.0).json()
+            ),
+            timeout=10.0,
+            label="real crash before-commit recovery",
+        )
+
+        httpx.post(f"{proc_url}/faults", json={"crash_point": "REAL_EXIT_AFTER_COMMIT"}, timeout=5.0).raise_for_status()
+        r_ca = httpx.post(
+            f"{ma_url}/payments",
+            json={"payer_id": "acc_alice", "payee_id": "acc_merch_a", "amount": 1800, "currency": "FNR", "idempotency_key": f"demo-{seed}-real-after"},
+            timeout=5.0,
+        )
+        assert r_ca.status_code == 202
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "run_local.py"), "restart", "processor"], check=True)
+        pid_after = httpx.get(f"{proc_url}/health", timeout=5.0).json()["pid"]
+        assert pid_after != pid_mid
+        httpx.post(f"{gw_url}/api/reconcile", timeout=5.0).raise_for_status()
+        ca_done = httpx.get(f"{ma_url}/requests/{r_ca.json()['merchant_req_id']}", timeout=5.0).json()
+        assert ca_done["status"] == "CONFIRMED"
+        record("8_real_processor_crash_restart", {"pids": [pid_before, pid_mid, pid_after], "before_commit_op": cb_done["status"], "after_commit_op": ca_done["status"]})
+
+    # 9. Unlabeled contradictory observation + non-destructive audit tamper test
+    stg = httpx.post(
+        f"{gw_url}/api/chaos/stage-mismatch",
+        json={
+            "canonical_op_id": p1["canonical_op_id"],
+            "merchant_id": "merchant_a",
+            "observed": {"canonical_op_id": p1["canonical_op_id"], "amount": 99999, "status": "CONFIRMED"},
+            "reason": "Contradictory external observation injected without preclassified label",
+        },
+        timeout=5.0,
+    ).json()
     tamper = httpx.post(f"{gw_url}/api/chaos/tamper-test", timeout=5.0).json()
     assert stg["reconcile_summary"]["review_required_count"] >= 1
+    assert any(c["classification"] == "PAYLOAD_CONFLICT" for c in stg["reconcile_summary"]["cases"])
     assert tamper["original_valid"] is True and tamper["tampered_valid"] is False
-    record("8_staged_mismatch_and_tamper_detection", {"staged": stg["staged"], "tamper_test": tamper})
+    record("9_contradiction_classification_and_tamper_detection", {"staged": stg["staged"], "tamper_test": tamper})
 
     elapsed = round(time.time() - t0, 3)
     evidence = {
@@ -187,7 +238,7 @@ def main() -> None:
     if args.start_cluster:
         subprocess.run([sys.executable, str(ROOT / "scripts" / "run_local.py"), "start"], check=True)
     try:
-        run_demo(args.seed, args.processor_url, args.merchant_a_url, args.merchant_b_url, args.gateway_url)
+        run_demo(args.seed, args.processor_url, args.merchant_a_url, args.merchant_b_url, args.gateway_url, manage_cluster=args.start_cluster)
     finally:
         if args.start_cluster:
             subprocess.run([sys.executable, str(ROOT / "scripts" / "run_local.py"), "stop"], check=False)

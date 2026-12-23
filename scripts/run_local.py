@@ -128,6 +128,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="LEDGERLOCK local multi-process supervisor")
     parser.add_argument("action", choices=["start", "stop", "restart", "status"])
     parser.add_argument("service", nargs="?", choices=list(SERVICES.keys()))
+    parser.add_argument("--foreground", action="store_true", help="Keep supervisor alive until interrupted")
     args = parser.parse_args()
 
     pids = load_pids()
@@ -141,7 +142,13 @@ def main() -> None:
             pids[name] = pid
             save_pids(pids)
             ok = wait_healthy(name)
-            print(f"{name}: pid={pid} healthy={ok} port={SERVICES[name]['port']}")
+            print(f"{name}: pid={pid} healthy={ok} port={SERVICES[name]['port']}", flush=True)
+        if args.foreground:
+            try:
+                while True:
+                    time.sleep(1.0)
+            except KeyboardInterrupt:
+                pass
 
     elif args.action == "stop":
         targets = [args.service] if args.service else list(reversed(list(SERVICES.keys())))

@@ -146,11 +146,9 @@ class ReconcilerStore:
     def stage_observation(
         self,
         *,
-        classification: str,
         canonical_op_id: Optional[str],
         merchant_id: Optional[str],
-        expected: Any,
-        observed: Any,
+        observed: dict[str, Any],
         reason: str,
     ) -> dict[str, Any]:
         now = utc_now_iso()
@@ -162,14 +160,12 @@ class ReconcilerStore:
                 INSERT INTO staged_observations (
                     stage_id, classification, canonical_op_id, merchant_id,
                     expected_json, observed_json, reason, active, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?);
+                ) VALUES (?, 'UNCLASSIFIED', ?, ?, '{}', ?, ?, 1, ?);
                 """,
                 (
                     stage_id,
-                    classification,
                     canonical_op_id,
                     merchant_id,
-                    json.dumps(expected, sort_keys=True),
                     json.dumps(observed, sort_keys=True),
                     reason,
                     now,
@@ -180,7 +176,7 @@ class ReconcilerStore:
             if self.conn.in_transaction:
                 self.conn.execute("ROLLBACK;")
             raise
-        return {"stage_id": stage_id, "classification": classification, "reason": reason}
+        return {"stage_id": stage_id, "observed": observed, "reason": reason}
 
     def get_active_staged(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(
@@ -376,19 +372,42 @@ async def run_http_reconciliation(
                         resolution_rationale="Flagged for investigation; origin merchant lacks local acceptance record.",
                     )
 
-        # 4. Process staged Chaos Lab observations (for non-destructive mismatch testing)
+        # 4. Classify unlabeled contradictory observations by comparing against authoritative decisions
         for stg in store.get_active_staged():
+            obs = stg["observed"]
+            op_id = stg.get("canonical_op_id") or obs.get("canonical_op_id")
+            dec = decisions_by_op.get(op_id) if op_id else None
+            if dec is not None:
+                expected_obj = {
+                    "canonical_op_id": dec["canonical_op_id"],
+                    "amount": dec["amount"],
+                    "payload_hash": dec["payload_hash"],
+                    "status": dec["status"],
+                }
+                if obs.get("payload_hash") and obs.get("payload_hash") != dec["payload_hash"]:
+                    derived_class = "PAYLOAD_CONFLICT"
+                elif obs.get("amount") is not None and int(obs["amount"]) != int(dec["amount"]):
+                    derived_class = "PAYLOAD_CONFLICT"
+                else:
+                    derived_class = "LEDGER_MISMATCH"
+            elif obs.get("origin_merchant") and obs["origin_merchant"] not in merch_map:
+                expected_obj = {"known_merchants": list(merch_map.keys())}
+                derived_class = "UNKNOWN_ORIGIN"
+            else:
+                expected_obj = {"canonical_op_id": op_id, "present_in_processor": True}
+                derived_class = "LEDGER_MISMATCH"
+
             store.upsert_case(
-                case_id=f"case_{stg['classification']}_{stg['stage_id']}",
-                classification=stg["classification"],
-                canonical_op_id=stg.get("canonical_op_id"),
-                merchant_id=stg.get("merchant_id"),
+                case_id=f"case_{derived_class}_{stg['stage_id']}",
+                classification=derived_class,
+                canonical_op_id=op_id,
+                merchant_id=stg.get("merchant_id") or obs.get("origin_merchant"),
                 merchant_req_id=None,
-                expected=stg["expected"],
-                observed=stg["observed"],
+                expected=expected_obj,
+                observed=obs,
                 reason=stg["reason"],
                 status="REVIEW_REQUIRED",
-                resolution_rationale="Staged discrepancy quarantined for human review; ledger untouched.",
+                resolution_rationale=f"Derived {derived_class} from contradictory evidence; quarantined for human review.",
             )
 
         # 5. Run Independent Oracle

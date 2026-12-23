@@ -17,16 +17,16 @@ LEDGERLOCK runs as four independent processes with physically separate SQLite WA
 - **State Machine**: `INITIATED -> PENDING -> CONFIRMED | FAILED`; `CONFIRMED -> REVERSED` only via a linked idempotent compensation. Monotonic `decision_version` prevents stale confirmations from resurrecting reversed payments.
 
 ## 4. Independent Correctness Oracle
-The oracle independently reconstructs expected account balances from `seed_balance` + unique confirmed `PAYMENT` and `REVERSAL` decisions and verifies: (1) exactly 2 journal entries per confirmed op and 0 for declined ops; (2) zero-sum journal pairs and stored == oracle == journal balances; (3) global conservation and non-negative balances; (4) no duplicate effects; (5) linked reversals and no lost accepted requests; (6) merchant projections match processor evidence.
+The oracle independently reconstructs expected account balances from `seed_balance` + unique confirmed `PAYMENT` and `REVERSAL` decisions and verifies: (1) exact account identity, direction, and amount of every debit/credit pair (0 entries for declined ops); (2) zero-sum journal pairs and stored == oracle == journal balances; (3) global conservation and non-negative balances; (4) no duplicate effects; (5) linked reversals and no lost accepted requests or unresolved `PENDING` projections at terminal horizon; (6) merchant projections match processor evidence (rejecting `CONFIRMED` projections when processor is `FAILED`).
 
 ## 5. Reconciliation & Tamper-Evident Audit Chain
-The reconciler fetches state exclusively via HTTP and classifies discrepancies into `ACK_LOST`, `DELAYED_CONFIRMATION`, `MISSING_PROJECTION`, `PAYLOAD_CONFLICT`, `LEDGER_MISMATCH`, `UNKNOWN_ORIGIN`, and `TAMPER_EVIDENCE_FAIL`. Audit events link via `prev_hash` and `event_hash` (`SHA-256`). *Trust limitation*: without external trusted notarization, an attacker with full DB write access can rewrite and re-hash history; tamper-evidence detects partial or post-hoc edits.
+The reconciler fetches state exclusively via HTTP and derives classifications (`ACK_LOST`, `DELAYED_CONFIRMATION`, `MISSING_PROJECTION`, `PAYLOAD_CONFLICT`, `LEDGER_MISMATCH`, `UNKNOWN_ORIGIN`, `TAMPER_EVIDENCE_FAIL`) by comparing expected vs observed evidence without preclassified labels. Audit events link via `prev_hash` and `event_hash` (`SHA-256`). *Trust limitation*: without external trusted notarization, an attacker with full DB write access can rewrite and re-hash history.
 
-## 6. Paired Benchmark Results (Measured)
-Across 3 paired seeds × 100 logical operations (300 ops per engine) with identical injected lost-ACK, partition, duplicate-retry, and overdraw faults:
-- **Naive Baseline**: 55 duplicate effects (16,911 FNR minor units), 19 lost accepted requests, 15 account balance discrepancies (33,822 FNR minor units total error), 0 conservation violations (proving conservation alone misses duplicate debits). Avg p50/p95: 2.162 / 5.381 ms; 352.79 ops/s.
-- **LEDGERLOCK**: **0 duplicate effects**, **0 lost accepted requests**, **0 balance discrepancies**, 0 conservation violations, 0 negative balances. Avg p50/p95: 5.273 / 8.832 ms; 156.97 ops/s.
+## 6. Distributed End-to-End HTTP Benchmark Results (Measured)
+Across 3 paired seeds × 50 logical HTTP operations (150 ops per engine) on live `uvicorn` processes with identical seeded workloads and fault schedules (all metrics derived strictly from persisted SQLite WAL records):
+- **Naive Baseline**: 28 duplicate effects (9,114 FNR minor units), 13 lost accepted requests (13 incomplete), 15 account balance discrepancies (12,344 FNR minor units total error), 0/13 partition requests recovered after heal, 0 conservation violations. Avg p50/p95: 22.153 / 95.433 ms; 93.98 ops/s.
+- **LEDGERLOCK**: **0 duplicate effects**, **0 lost accepted requests**, **0 unresolved pending ops** (3 intentional review cases), **13/13 partition requests recovered after heal** (0 authorized during partition), **0 balance discrepancies**, 0 conservation/negative violations. Avg recovery time: 3.4969 s. Avg p50/p95: 747.6 / 1408.061 ms; 1.23 ops/s.
 
 ## 7. Security Model & Limitations
 - Localhost-only binding, parameterized SQL, strict Pydantic/protocol validation, demo token for mutations.
-- Limitations: single-processor SQLite writer bottleneck, no cross-region replication, no Byzantine fault tolerance, and Docker Compose was not executed locally due to Docker being unavailable on the test host.
+- Limitations: single-processor SQLite WAL writer bottleneck, no cross-region replication, no Byzantine fault tolerance, and Docker Compose was not executed locally due to Docker being unavailable on the test host.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import uuid
 from typing import Any, Optional
@@ -335,11 +336,15 @@ class ProcessorStore:
 
             if crash_point == "BEFORE_COMMIT":
                 raise SimulatedCrashError("Simulated processor crash BEFORE_COMMIT")
+            if crash_point == "REAL_EXIT_BEFORE_COMMIT":
+                os._exit(1)
 
             self.conn.execute("COMMIT;")
 
             if crash_point == "AFTER_COMMIT_BEFORE_ACK":
                 raise SimulatedCrashError("Simulated processor crash AFTER_COMMIT_BEFORE_ACK")
+            if crash_point == "REAL_EXIT_AFTER_COMMIT":
+                os._exit(1)
 
             result["replayed"] = False
             return result

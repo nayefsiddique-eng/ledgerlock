@@ -38,12 +38,10 @@ class ChaosFaultRequest(BaseModel):
 
 
 class StageMismatchRequest(BaseModel):
-    classification: str = "LEDGER_MISMATCH"
     canonical_op_id: Optional[str] = None
     merchant_id: Optional[str] = "merchant_a"
-    expected: dict[str, Any] = {"amount": 1500, "status": "CONFIRMED"}
-    observed: dict[str, Any] = {"amount": 9999, "status": "CONFIRMED"}
-    reason: str = "Staged synthetic mismatch observation for judge review"
+    observed: dict[str, Any] = {"amount": 9999, "payload_hash": "contradictory_hash_probe", "status": "CONFIRMED"}
+    reason: str = "Contradictory observed projection injected for reconciliation classification"
 
 
 def create_gateway_app(
@@ -342,10 +340,8 @@ def create_gateway_app(
     ) -> dict[str, Any]:
         check_token(x_demo_token)
         staged = get_store().stage_observation(
-            classification=req.classification,
             canonical_op_id=req.canonical_op_id,
             merchant_id=req.merchant_id,
-            expected=req.expected,
             observed=req.observed,
             reason=req.reason,
         )
