@@ -17,21 +17,43 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from backend.common.config import ensure_local_tokens_in_env
+
 RUNTIME_DIR = ROOT / "runtime"
 PID_FILE = RUNTIME_DIR / "pids.json"
+TOKENS_FILE = RUNTIME_DIR / ".tokens.json"
+
+
+def ensure_runtime_tokens() -> tuple[str, str]:
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    if TOKENS_FILE.exists():
+        data = json.loads(TOKENS_FILE.read_text(encoding="utf-8"))
+        op_tok = (data.get("operator_token") or "").strip()
+        svc_tok = (data.get("service_token") or "").strip()
+        if op_tok and svc_tok and op_tok != svc_tok:
+            os.environ["LEDGERLOCK_OPERATOR_TOKEN"] = op_tok
+            os.environ["LEDGERLOCK_SERVICE_TOKEN"] = svc_tok
+            return op_tok, svc_tok
+    op_tok, svc_tok = ensure_local_tokens_in_env()
+    TOKENS_FILE.write_text(
+        json.dumps({"operator_token": op_tok, "service_token": svc_tok}, indent=2),
+        encoding="utf-8",
+    )
+    return op_tok, svc_tok
 
 SERVICES = {
     "processor": {
         "module": "backend.processor.app:app",
         "port": 8100,
-        "env": {"PROCESSOR_DB_PATH": str(RUNTIME_DIR / "processor.db")},
+        "env": {"PROCESSOR_DB_PATH": "runtime/processor.db"},
     },
     "merchant_a": {
         "module": "backend.merchant.app:app",
         "port": 8101,
         "env": {
             "MERCHANT_ID": "merchant_a",
-            "MERCHANT_DB_PATH": str(RUNTIME_DIR / "merchant_a.db"),
+            "MERCHANT_DB_PATH": "runtime/merchant_a.db",
         },
     },
     "merchant_b": {
@@ -39,13 +61,13 @@ SERVICES = {
         "port": 8102,
         "env": {
             "MERCHANT_ID": "merchant_b",
-            "MERCHANT_DB_PATH": str(RUNTIME_DIR / "merchant_b.db"),
+            "MERCHANT_DB_PATH": "runtime/merchant_b.db",
         },
     },
     "gateway": {
         "module": "backend.gateway.app:app",
         "port": 8105,
-        "env": {"GATEWAY_DB_PATH": str(RUNTIME_DIR / "gateway.db")},
+        "env": {"GATEWAY_DB_PATH": "runtime/gateway.db"},
     },
 }
 
@@ -63,8 +85,11 @@ def save_pids(pids: dict[str, int]) -> None:
 
 def start_service(name: str) -> int:
     cfg = SERVICES[name]
+    op_tok, svc_tok = ensure_runtime_tokens()
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT)
+    env["LEDGERLOCK_OPERATOR_TOKEN"] = op_tok
+    env["LEDGERLOCK_SERVICE_TOKEN"] = svc_tok
     for k, v in cfg["env"].items():
         env[k] = v
 

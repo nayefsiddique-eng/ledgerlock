@@ -11,8 +11,15 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel
 
-from backend.common.config import SYNTHETIC_CURRENCY, ServiceConfig
-from backend.common.protocol import OpType, ProtocolValidationError
+from backend.common.config import SYNTHETIC_CURRENCY, ServiceConfig, verify_token
+from backend.common.protocol import (
+    OpType,
+    ProtocolValidationError,
+    TxStatus,
+    canonical_financial_payload,
+    compute_payload_hash,
+    derive_canonical_op_id,
+)
 from backend.merchant.store import MerchantConflictError, MerchantStore
 
 
@@ -33,6 +40,23 @@ class MerchantFaultConfig(BaseModel):
     drop_next_ack: bool = False
     crash_before_send: bool = False
     crash_before_delivery_ack: bool = False
+
+
+class DecisionCallbackPayload(BaseModel):
+    canonical_op_id: str
+    payer_id: str
+    payee_id: str
+    amount: int
+    currency: str
+    op_type: str
+    original_op_id: Optional[str] = None
+    idempotency_key: str
+    payload_hash: str
+    status: str
+    decision_version: int
+    decline_reason: Optional[str] = None
+    origin_merchant: Optional[str] = None
+    origin_req_id: Optional[str] = None
 
 
 def create_merchant_app(
@@ -67,7 +91,8 @@ def create_merchant_app(
         store = get_store()
         fault: MerchantFaultConfig = state["fault"]
         if fault.partition_send:
-            store.record_outbox_retry(
+            await asyncio.to_thread(
+                store.record_outbox_retry,
                 item["outbox_id"],
                 "PARTITION_SEND_ACTIVE",
                 cfg.retry_base_sec,
@@ -83,7 +108,7 @@ def create_merchant_app(
                 await client.post(
                     f"{proc_url}/faults",
                     json={"drop_next_ack": True},
-                    headers={"X-Demo-Token": cfg.demo_token},
+                    headers={"X-Service-Token": cfg.service_token},
                     timeout=cfg.http_timeout_sec,
                 )
             except Exception:
@@ -93,26 +118,33 @@ def create_merchant_app(
             resp = await client.post(
                 f"{proc_url}/operations",
                 json=payload,
+                headers={"X-Service-Token": cfg.service_token},
                 timeout=cfg.http_timeout_sec,
             )
             if resp.status_code == 200:
                 decision = resp.json()
-                store.apply_authoritative_decision(decision, outbox_id=item["outbox_id"])
+                await asyncio.to_thread(store.apply_authoritative_decision, decision, item["outbox_id"])
                 return "DELIVERED"
             elif resp.status_code in (400, 409):
-                # Terminal client/protocol rejection from processor
-                store.record_outbox_retry(
+                # Permanent request-validation or idempotency-conflict rejection: terminate immediately, never retry endlessly
+                try:
+                    detail = resp.json().get("detail", resp.text)
+                except Exception:
+                    detail = resp.text
+                await asyncio.to_thread(
+                    store.mark_outbox_permanent_failure,
                     item["outbox_id"],
-                    f"HTTP_{resp.status_code}: {resp.text}",
-                    cfg.retry_base_sec,
-                    cfg.max_retries,
+                    f"HTTP_{resp.status_code}: {detail}",
+                    f"HTTP_{resp.status_code}: {detail}",
+                    "PROCESSOR_CONFLICT_409" if resp.status_code == 409 else None,
                 )
-                return f"REJECTED_{resp.status_code}"
+                return f"FAILED_PERMANENT_{resp.status_code}"
             else:
                 attempts = int(item["attempts"]) + 1
                 backoff = max(3.0, min(cfg.retry_max_sec, cfg.retry_base_sec * (2 ** attempts)))
                 jitter = random.uniform(0, 0.25 * backoff)
-                store.record_outbox_retry(
+                await asyncio.to_thread(
+                    store.record_outbox_retry,
                     item["outbox_id"],
                     f"HTTP_{resp.status_code}: {resp.text}",
                     backoff + jitter,
@@ -123,7 +155,8 @@ def create_merchant_app(
             attempts = int(item["attempts"]) + 1
             backoff = min(cfg.retry_max_sec, cfg.retry_base_sec * (2 ** attempts))
             jitter = random.uniform(0, 0.25 * backoff)
-            store.record_outbox_retry(
+            await asyncio.to_thread(
+                store.record_outbox_retry,
                 item["outbox_id"],
                 f"TRANSPORT_ERROR: {exc}",
                 backoff + jitter,
@@ -137,7 +170,7 @@ def create_merchant_app(
             try:
                 store = get_store()
                 if not state["fault"].partition_send:
-                    due = store.get_due_outbox()
+                    due = await asyncio.to_thread(store.get_due_outbox)
                     for item in due:
                         await deliver_outbox_item(item, client)
             except asyncio.CancelledError:
@@ -166,9 +199,8 @@ def create_merchant_app(
 
     app = FastAPI(title=f"LEDGERLOCK Merchant ({m_id})", version="0.1.0", lifespan=lifespan)
 
-    def check_token(x_demo_token: Optional[str]) -> None:
-        if x_demo_token and x_demo_token != cfg.demo_token:
-            raise HTTPException(status_code=403, detail="Invalid demo token")
+    def check_service_token(x_service_token: Optional[str]) -> None:
+        verify_token(x_service_token, cfg.service_token, realm="service")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -185,15 +217,15 @@ def create_merchant_app(
         }
 
     @app.post("/reset")
-    def reset(x_demo_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
-        check_token(x_demo_token)
+    def reset(x_service_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_service_token(x_service_token)
         get_store().reset()
         state["fault"] = MerchantFaultConfig()
         return {"status": "reset", "service": m_id}
 
     @app.post("/faults")
-    def set_faults(fault: MerchantFaultConfig, x_demo_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
-        check_token(x_demo_token)
+    def set_faults(fault: MerchantFaultConfig, x_service_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_service_token(x_service_token)
         state["fault"] = fault
         return {"status": "updated", "service": m_id, "fault": fault.model_dump()}
 
@@ -202,10 +234,16 @@ def create_merchant_app(
         return state["fault"].model_dump()
 
     @app.post("/payments")
-    async def create_payment(req: PaymentCreateRequest, response: Response) -> dict[str, Any]:
+    async def create_payment(
+        req: PaymentCreateRequest,
+        response: Response,
+        x_service_token: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        check_service_token(x_service_token)
         store = get_store()
         try:
-            proj, is_new = store.accept_request(
+            proj, is_new = await asyncio.to_thread(
+                store.accept_request,
                 payer_id=req.payer_id,
                 payee_id=req.payee_id,
                 amount=req.amount,
@@ -225,10 +263,11 @@ def create_merchant_app(
             raise HTTPException(status_code=503, detail="Simulated crash after local accept before send")
 
         if is_new and not req.defer_send and not fault.partition_send:
-            due = [o for o in store.get_outbox() if o["merchant_req_id"] == proj["merchant_req_id"] and o["status"] == "PENDING"]
+            outbox_rows = await asyncio.to_thread(store.get_outbox)
+            due = [o for o in outbox_rows if o["merchant_req_id"] == proj["merchant_req_id"] and o["status"] == "PENDING"]
             if due:
                 await deliver_outbox_item(due[0], get_client())
-                proj = store.get_request(proj["merchant_req_id"]) or proj
+                proj = (await asyncio.to_thread(store.get_request, proj["merchant_req_id"])) or proj
 
         if proj["status"] == "PENDING":
             response.status_code = 202
@@ -237,20 +276,44 @@ def create_merchant_app(
         return proj
 
     @app.post("/callbacks/decision")
-    def receive_decision(decision: dict[str, Any]) -> dict[str, Any]:
+    def receive_decision(
+        decision: DecisionCallbackPayload,
+        x_service_token: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        check_service_token(x_service_token)
+        try:
+            TxStatus(decision.status)
+            if decision.decision_version < 1:
+                raise ProtocolValidationError("decision_version must be >= 1")
+            expected_payload = canonical_financial_payload(
+                payer_id=decision.payer_id,
+                payee_id=decision.payee_id,
+                amount=decision.amount,
+                currency=decision.currency,
+                op_type=decision.op_type,
+                original_op_id=decision.original_op_id,
+            )
+            expected_hash = compute_payload_hash(expected_payload)
+            expected_op_id = derive_canonical_op_id(decision.payer_id, decision.idempotency_key)
+        except ProtocolValidationError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid callback decision: {exc}") from exc
+
+        if expected_hash != decision.payload_hash or expected_op_id != decision.canonical_op_id:
+            raise HTTPException(status_code=422, detail="Callback decision identity or payload_hash mismatch")
+
         fault: MerchantFaultConfig = state["fault"]
         if fault.partition_receive:
             raise HTTPException(status_code=503, detail="Merchant receive partitioned")
         store = get_store()
-        outcome = store.apply_authoritative_decision(decision)
+        outcome = store.apply_authoritative_decision(decision.model_dump())
         if fault.crash_before_delivery_ack:
             fault.crash_before_delivery_ack = False
             raise HTTPException(status_code=503, detail="Simulated crash after applying event before delivery ACK")
-        return {"outcome": outcome, "canonical_op_id": decision.get("canonical_op_id")}
+        return {"outcome": outcome, "canonical_op_id": decision.canonical_op_id}
 
     @app.post("/outbox/retry")
-    async def retry_outbox(x_demo_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
-        check_token(x_demo_token)
+    async def retry_outbox(x_service_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_service_token(x_service_token)
         store = get_store()
         requeued = store.requeue_dead_letters()
         due = store.get_due_outbox()

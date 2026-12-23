@@ -10,6 +10,14 @@ export default defineConfig({
       "/api": {
         target: "http://127.0.0.1:8105",
         changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on("proxyReq", (proxyReq) => {
+            const token = process.env.LEDGERLOCK_OPERATOR_TOKEN;
+            if (token) {
+              proxyReq.setHeader("X-Operator-Token", token);
+            }
+          });
+        },
       },
     },
   },

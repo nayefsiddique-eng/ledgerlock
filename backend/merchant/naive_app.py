@@ -1,14 +1,15 @@
 """Equivalent-topology Naive Merchant forwarder for paired benchmarking.
 
 Uses the exact same FastAPI + uvicorn + httpx.AsyncClient 2-hop HTTP topology
-as LEDGERLOCK Merchant, but lacks durable outbox persistence, canonical retry
-deduplication, and HTTP reconciliation.
+as LEDGERLOCK Merchant and sends the IDENTICAL idempotency_key and payload,
+but lacks durable outbox persistence, canonical retry deduplication, and
+HTTP reconciliation.
 """
 from __future__ import annotations
 
 import os
 from contextlib import asynccontextmanager
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Response
@@ -40,6 +41,7 @@ def create_naive_merchant_app() -> FastAPI:
         await state["client"].aclose()
 
     app = FastAPI(title=f"Naive Merchant ({m_id})", lifespan=lifespan)
+    svc_hdr = {"X-Service-Token": cfg.service_token}
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -63,11 +65,11 @@ def create_naive_merchant_app() -> FastAPI:
 
         client: httpx.AsyncClient = state["client"]
         state["attempt_seq"] += 1
-        attempt_1 = f"{req.idempotency_key}-attempt{state['attempt_seq']}"
 
         if req.drop_next_ack:
-            await client.post(f"{proc_url}/faults", json={"drop_next_ack": True})
+            await client.post(f"{proc_url}/faults", json={"drop_next_ack": True}, headers=svc_hdr)
 
+        # Send the EXACT logical idempotency_key (no synthetic key mutation)
         r1 = await client.post(
             f"{proc_url}/operations",
             json={
@@ -76,17 +78,17 @@ def create_naive_merchant_app() -> FastAPI:
                 "amount": req.amount,
                 "currency": req.currency,
                 "op_type": req.op_type,
-                "idempotency_key": attempt_1,
+                "idempotency_key": req.idempotency_key,
                 "origin_merchant": m_id,
-                "origin_req_id": f"nreq-{state['attempt_seq']}",
+                "origin_req_id": f"nreq-{m_id}-{state['attempt_seq']}",
             },
+            headers=svc_hdr,
         )
         if r1.status_code == 200:
             return r1.json()
 
-        # Naive retry with a fresh attempt ID when ACK is lost -> double debit!
+        # Retry with identical idempotency_key & payload when ACK is lost
         state["attempt_seq"] += 1
-        attempt_2 = f"{req.idempotency_key}-attempt{state['attempt_seq']}"
         r2 = await client.post(
             f"{proc_url}/operations",
             json={
@@ -95,10 +97,11 @@ def create_naive_merchant_app() -> FastAPI:
                 "amount": req.amount,
                 "currency": req.currency,
                 "op_type": req.op_type,
-                "idempotency_key": attempt_2,
+                "idempotency_key": req.idempotency_key,
                 "origin_merchant": m_id,
-                "origin_req_id": f"nreq-{state['attempt_seq']}",
+                "origin_req_id": f"nreq-{m_id}-{state['attempt_seq']}",
             },
+            headers=svc_hdr,
         )
         if r2.status_code >= 400:
             raise HTTPException(status_code=r2.status_code, detail=r2.text)

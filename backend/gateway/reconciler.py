@@ -7,63 +7,64 @@ from typing import Any, Optional
 
 import httpx
 
+from backend.common.audit import verify_audit_chain
 from backend.common.config import DEFAULT_SEED_ACCOUNTS, ServiceConfig
-from backend.common.db import connect_sqlite
+from backend.common.db import SQLiteStoreBase
 from backend.common.oracle import evaluate_oracle
 from backend.common.protocol import utc_now_iso
 
 
-class ReconcilerStore:
+class ReconcilerStore(SQLiteStoreBase):
     def __init__(self, db_path: str) -> None:
-        self.db_path = db_path
-        self.conn: sqlite3.Connection = connect_sqlite(db_path)
+        super().__init__(db_path)
         self._init_schema()
 
     def _init_schema(self) -> None:
-        self.conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS reconciliation_cases (
-                case_id TEXT PRIMARY KEY,
-                classification TEXT NOT NULL,
-                canonical_op_id TEXT,
-                merchant_id TEXT,
-                merchant_req_id TEXT,
-                expected_json TEXT,
-                observed_json TEXT,
-                reason TEXT NOT NULL,
-                status TEXT NOT NULL,
-                resolution_rationale TEXT,
-                first_seen_at TEXT NOT NULL,
-                last_seen_at TEXT NOT NULL,
-                attempts INTEGER NOT NULL DEFAULT 1
-            );
+        with self._write_lock:
+            self._get_conn().executescript(
+                """
+                CREATE TABLE IF NOT EXISTS reconciliation_cases (
+                    case_id TEXT PRIMARY KEY,
+                    classification TEXT NOT NULL,
+                    canonical_op_id TEXT,
+                    merchant_id TEXT,
+                    merchant_req_id TEXT,
+                    expected_json TEXT,
+                    observed_json TEXT,
+                    reason TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    resolution_rationale TEXT,
+                    first_seen_at TEXT NOT NULL,
+                    last_seen_at TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 1
+                );
 
-            CREATE TABLE IF NOT EXISTS staged_observations (
-                stage_id TEXT PRIMARY KEY,
-                classification TEXT NOT NULL,
-                canonical_op_id TEXT,
-                merchant_id TEXT,
-                expected_json TEXT NOT NULL,
-                observed_json TEXT NOT NULL,
-                reason TEXT NOT NULL,
-                active INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL
-            );
-            """
-        )
+                CREATE TABLE IF NOT EXISTS staged_observations (
+                    stage_id TEXT PRIMARY KEY,
+                    classification TEXT NOT NULL,
+                    canonical_op_id TEXT,
+                    merchant_id TEXT,
+                    expected_json TEXT NOT NULL,
+                    observed_json TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
 
-    def close(self) -> None:
-        self.conn.close()
+                CREATE TABLE IF NOT EXISTS audit_checkpoints (
+                    checkpoint_id TEXT PRIMARY KEY,
+                    event_count INTEGER NOT NULL,
+                    head_hash TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                """
+            )
 
     def reset(self) -> None:
-        self.conn.execute("BEGIN IMMEDIATE;")
-        try:
-            self.conn.execute("DELETE FROM reconciliation_cases;")
-            self.conn.execute("DELETE FROM staged_observations;")
-            self.conn.execute("COMMIT;")
-        except Exception:
-            self.conn.execute("ROLLBACK;")
-            raise
+        with self.write_tx() as conn:
+            conn.execute("DELETE FROM reconciliation_cases;")
+            conn.execute("DELETE FROM staged_observations;")
+            conn.execute("DELETE FROM audit_checkpoints;")
 
     def upsert_case(
         self,
@@ -80,13 +81,12 @@ class ReconcilerStore:
         resolution_rationale: Optional[str] = None,
     ) -> dict[str, Any]:
         now = utc_now_iso()
-        self.conn.execute("BEGIN IMMEDIATE;")
-        try:
-            existing = self.conn.execute(
+        with self.write_tx() as conn:
+            existing = conn.execute(
                 "SELECT * FROM reconciliation_cases WHERE case_id = ?;", (case_id,)
             ).fetchone()
             if existing is None:
-                self.conn.execute(
+                conn.execute(
                     """
                     INSERT INTO reconciliation_cases (
                         case_id, classification, canonical_op_id, merchant_id, merchant_req_id,
@@ -110,11 +110,10 @@ class ReconcilerStore:
                     ),
                 )
             else:
-                # Preserve REVIEW_REQUIRED if already quarantined; update last_seen and attempts
                 next_status = existing["status"]
                 if existing["status"] == "OPEN":
                     next_status = status
-                self.conn.execute(
+                conn.execute(
                     """
                     UPDATE reconciliation_cases
                     SET classification = ?, expected_json = ?, observed_json = ?, reason = ?,
@@ -133,15 +132,10 @@ class ReconcilerStore:
                         case_id,
                     ),
                 )
-            row = self.conn.execute(
+            row = conn.execute(
                 "SELECT * FROM reconciliation_cases WHERE case_id = ?;", (case_id,)
             ).fetchone()
-            self.conn.execute("COMMIT;")
             return self._row_to_dict(row)
-        except Exception:
-            if self.conn.in_transaction:
-                self.conn.execute("ROLLBACK;")
-            raise
 
     def stage_observation(
         self,
@@ -153,9 +147,8 @@ class ReconcilerStore:
     ) -> dict[str, Any]:
         now = utc_now_iso()
         stage_id = f"stg_{uuid.uuid4().hex[:12]}"
-        self.conn.execute("BEGIN IMMEDIATE;")
-        try:
-            self.conn.execute(
+        with self.write_tx() as conn:
+            conn.execute(
                 """
                 INSERT INTO staged_observations (
                     stage_id, classification, canonical_op_id, merchant_id,
@@ -171,30 +164,53 @@ class ReconcilerStore:
                     now,
                 ),
             )
-            self.conn.execute("COMMIT;")
-        except Exception:
-            if self.conn.in_transaction:
-                self.conn.execute("ROLLBACK;")
-            raise
         return {"stage_id": stage_id, "observed": observed, "reason": reason}
 
     def get_active_staged(self) -> list[dict[str, Any]]:
-        rows = self.conn.execute(
-            "SELECT * FROM staged_observations WHERE active = 1 ORDER BY created_at ASC;"
-        ).fetchall()
-        out = []
-        for r in rows:
-            d = dict(r)
-            d["expected"] = json.loads(d.pop("expected_json"))
-            d["observed"] = json.loads(d.pop("observed_json"))
-            out.append(d)
-        return out
+        with self.read_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM staged_observations WHERE active = 1 ORDER BY created_at ASC;"
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["expected"] = json.loads(d.pop("expected_json"))
+                d["observed"] = json.loads(d.pop("observed_json"))
+                out.append(d)
+            return out
 
     def get_cases(self) -> list[dict[str, Any]]:
-        rows = self.conn.execute(
-            "SELECT * FROM reconciliation_cases ORDER BY CASE status WHEN 'REVIEW_REQUIRED' THEN 0 WHEN 'OPEN' THEN 1 ELSE 2 END, last_seen_at DESC;"
-        ).fetchall()
-        return [self._row_to_dict(r) for r in rows]
+        with self.read_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reconciliation_cases ORDER BY CASE status WHEN 'REVIEW_REQUIRED' THEN 0 WHEN 'OPEN' THEN 1 ELSE 2 END, last_seen_at DESC;"
+            ).fetchall()
+            return [self._row_to_dict(r) for r in rows]
+
+    def get_audit_checkpoint(self, checkpoint_id: str = "processor") -> Optional[dict[str, Any]]:
+        with self.read_conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM audit_checkpoints WHERE checkpoint_id = ?;", (checkpoint_id,)
+            ).fetchone()
+            return dict(row) if row else None
+
+    def update_audit_checkpoint(self, event_count: int, head_hash: str, checkpoint_id: str = "processor") -> None:
+        now = utc_now_iso()
+        with self.write_tx() as conn:
+            existing = conn.execute(
+                "SELECT event_count FROM audit_checkpoints WHERE checkpoint_id = ?;", (checkpoint_id,)
+            ).fetchone()
+            if existing is None or event_count > int(existing["event_count"]):
+                conn.execute(
+                    """
+                    INSERT INTO audit_checkpoints (checkpoint_id, event_count, head_hash, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(checkpoint_id) DO UPDATE SET
+                        event_count = excluded.event_count,
+                        head_hash = excluded.head_hash,
+                        updated_at = excluded.updated_at;
+                    """,
+                    (checkpoint_id, event_count, head_hash, now),
+                )
 
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
@@ -235,7 +251,25 @@ async def run_http_reconciliation(
 
         proc_audit_resp = await client.get(f"{proc_url}/audit")
         proc_audit_resp.raise_for_status()
-        audit_verif = proc_audit_resp.json()["verification"]
+        audit_payload = proc_audit_resp.json()
+        audit_events = audit_payload.get("events", [])
+        cp = store.get_audit_checkpoint("processor")
+        verif_res = verify_audit_chain(
+            audit_events,
+            expected_count=cp["event_count"] if cp else None,
+            expected_head_hash=cp["head_hash"] if cp else None,
+        )
+        audit_verif = {
+            "valid": verif_res.valid,
+            "chain_consistent": verif_res.chain_consistent,
+            "completeness_verified": verif_res.completeness_verified,
+            "checked_count": verif_res.checked_count,
+            "expected_count": verif_res.expected_count,
+            "first_failing_sequence": verif_res.first_failing_sequence,
+            "reason": verif_res.reason,
+        }
+        if verif_res.valid and audit_events:
+            store.update_audit_checkpoint(len(audit_events), audit_events[-1]["event_hash"], "processor")
 
         decisions_by_op = {d["canonical_op_id"]: d for d in decisions}
 
@@ -304,7 +338,11 @@ async def run_http_reconciliation(
                     )
                     case_id = f"case_{classification}_{m_id}_{op_id}_v{dec['decision_version']}"
                     try:
-                        cb = await client.post(f"{m_url}/callbacks/decision", json=dec)
+                        cb = await client.post(
+                            f"{m_url}/callbacks/decision",
+                            json=dec,
+                            headers={"X-Service-Token": cfg.service_token},
+                        )
                         if cb.status_code == 200:
                             store.upsert_case(
                                 case_id=case_id,
@@ -374,6 +412,47 @@ async def run_http_reconciliation(
                         status="REVIEW_REQUIRED",
                         resolution_rationale="Flagged for investigation; origin merchant lacks local acceptance record.",
                     )
+
+        # 3b. Detect dead-lettered (uncertain) and permanently failed outbox records
+        for m_id, m_url in merch_map.items():
+            try:
+                ob_resp = await client.get(f"{m_url}/outbox")
+                if ob_resp.status_code != 200:
+                    continue
+                ob_items = ob_resp.json().get("outbox", [])
+                projs_by_req = {p["merchant_req_id"]: p for p in merchant_projections.get(m_id, [])}
+                for item in ob_items:
+                    proj = projs_by_req.get(item["merchant_req_id"])
+                    op_id = proj["canonical_op_id"] if proj else None
+                    if item["status"] == "DEAD_LETTER" and (op_id is None or op_id not in decisions_by_op):
+                        store.upsert_case(
+                            case_id=f"case_DEAD_LETTER_UNCERTAIN_{m_id}_{item['merchant_req_id']}",
+                            classification="DEAD_LETTER_UNCERTAIN",
+                            canonical_op_id=op_id,
+                            merchant_id=m_id,
+                            merchant_req_id=item["merchant_req_id"],
+                            expected={"terminal_decision": "CONFIRMED_OR_FAILED_FROM_PROCESSOR"},
+                            observed={"outbox_status": "DEAD_LETTER", "attempts": item["attempts"], "last_error": item.get("last_error")},
+                            reason=f"Merchant {m_id} outbox exhausted retries ({item['attempts']}) without authoritative decision; payment remains PENDING/uncertain.",
+                            status="REVIEW_REQUIRED",
+                            resolution_rationale="Preserved as PENDING (never blindly marked FAILED). Restore processor connectivity and trigger safe retry.",
+                        )
+                    elif item["status"] == "FAILED_PERMANENT":
+                        is_conflict = "HTTP_409" in (item.get("last_error") or "")
+                        store.upsert_case(
+                            case_id=f"case_PERMANENT_REJECT_{m_id}_{item['merchant_req_id']}",
+                            classification="PAYLOAD_CONFLICT" if is_conflict else "PERMANENT_VALIDATION_FAILURE",
+                            canonical_op_id=op_id,
+                            merchant_id=m_id,
+                            merchant_req_id=item["merchant_req_id"],
+                            expected={"valid_request": True},
+                            observed={"outbox_status": "FAILED_PERMANENT", "last_error": item.get("last_error")},
+                            reason=f"Processor permanently rejected request ({item.get('last_error')}); retries halted.",
+                            status="REVIEW_REQUIRED" if is_conflict else "AUTO_RESOLVED",
+                            resolution_rationale="Quarantined 409 conflict for review." if is_conflict else "Terminated permanently invalid request as FAILED without retry loop.",
+                        )
+            except Exception:
+                pass
 
         # 4. Classify unlabeled contradictory observations by comparing against authoritative decisions
         for stg in store.get_active_staged():

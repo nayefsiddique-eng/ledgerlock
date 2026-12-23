@@ -7,7 +7,7 @@ from typing import Any, Optional
 from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.common.config import DEFAULT_SEED_ACCOUNTS, SYNTHETIC_CURRENCY, ServiceConfig
+from backend.common.config import DEFAULT_SEED_ACCOUNTS, SYNTHETIC_CURRENCY, ServiceConfig, verify_token
 from backend.common.protocol import OpType, ProtocolValidationError
 from backend.processor.store import (
     IdempotencyConflictError,
@@ -42,6 +42,7 @@ class FaultConfig(BaseModel):
 def create_processor_app(db_path: Optional[str] = None) -> FastAPI:
     cfg = ServiceConfig()
     resolved_db = db_path or os.getenv("PROCESSOR_DB_PATH", "./runtime/processor.db")
+    naive_mode = os.getenv("PROCESSOR_NAIVE_NO_IDEMPOTENCY", "0") == "1"
     state: dict[str, Any] = {
         "store": None,
         "fault": FaultConfig(),
@@ -50,7 +51,7 @@ def create_processor_app(db_path: Optional[str] = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        store = ProcessorStore(resolved_db)
+        store = ProcessorStore(resolved_db, naive_no_idempotency=naive_mode)
         store.seed_accounts(DEFAULT_SEED_ACCOUNTS, reset=False)
         state["store"] = store
         yield
@@ -60,14 +61,13 @@ def create_processor_app(db_path: Optional[str] = None) -> FastAPI:
 
     def get_store() -> ProcessorStore:
         if state["store"] is None:
-            store = ProcessorStore(resolved_db)
+            store = ProcessorStore(resolved_db, naive_no_idempotency=naive_mode)
             store.seed_accounts(DEFAULT_SEED_ACCOUNTS, reset=False)
             state["store"] = store
         return state["store"]
 
-    def check_token(x_demo_token: Optional[str]) -> None:
-        if x_demo_token and x_demo_token != cfg.demo_token:
-            raise HTTPException(status_code=403, detail="Invalid demo token")
+    def check_service_token(x_service_token: Optional[str]) -> None:
+        verify_token(x_service_token, cfg.service_token, realm="service")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -82,15 +82,15 @@ def create_processor_app(db_path: Optional[str] = None) -> FastAPI:
         }
 
     @app.post("/seed")
-    def seed(req: SeedRequest, x_demo_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
-        check_token(x_demo_token)
+    def seed(req: SeedRequest, x_service_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_service_token(x_service_token)
         store = get_store()
         balances = store.seed_accounts(req.accounts, reset=req.reset)
         return {"status": "seeded", "accounts": balances}
 
     @app.post("/faults")
-    def set_faults(fault: FaultConfig, x_demo_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
-        check_token(x_demo_token)
+    def set_faults(fault: FaultConfig, x_service_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_service_token(x_service_token)
         state["fault"] = fault
         return {"status": "updated", "fault": fault.model_dump()}
 
@@ -99,7 +99,11 @@ def create_processor_app(db_path: Optional[str] = None) -> FastAPI:
         return state["fault"].model_dump()
 
     @app.post("/operations")
-    def submit_operation(req: OperationRequest) -> dict[str, Any]:
+    def submit_operation(
+        req: OperationRequest,
+        x_service_token: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        check_service_token(x_service_token)
         store = get_store()
         fault: FaultConfig = state["fault"]
         crash_point = fault.crash_point

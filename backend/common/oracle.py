@@ -167,6 +167,21 @@ def evaluate_oracle(
         elif op_id not in expected_journal_ops:
             violations.append(f"INV-1: Non-confirmed op {op_id} has journal entries")
 
+    # INV-4: Detect repeated debit financial effects per original logical operation
+    debit_ops_by_logical: dict[tuple[str, str], list[str]] = {}
+    for op_id, rows in entries_by_op.items():
+        dec = decisions_by_op.get(op_id)
+        if dec and dec.get("op_type") == "PAYMENT":
+            has_debit = any(int(r["delta"]) < 0 for r in rows)
+            if has_debit:
+                logical_key = (dec["payer_id"], dec["idempotency_key"])
+                debit_ops_by_logical.setdefault(logical_key, []).append(op_id)
+    for logical_key, op_ids in debit_ops_by_logical.items():
+        if len(op_ids) > 1:
+            violations.append(
+                f"INV-4: Repeated financial debit effects for logical operation {logical_key}: {op_ids}"
+            )
+
     # Compare stored_accounts vs expected vs journal_bal
     for acc_id in seed_accounts:
         stored_amt = stored_accounts.get(acc_id)

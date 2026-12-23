@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from backend.common.audit import verify_audit_chain
-from backend.common.config import DEFAULT_SEED_ACCOUNTS, SYNTHETIC_CURRENCY, ServiceConfig
+from backend.common.config import DEFAULT_SEED_ACCOUNTS, SYNTHETIC_CURRENCY, ServiceConfig, verify_token
 from backend.common.oracle import evaluate_oracle
 from backend.common.passport import build_payment_passport
 from backend.common.protocol import utc_now_iso
@@ -121,9 +121,11 @@ def create_gateway_app(
         allow_headers=["*"],
     )
 
-    def check_token(x_demo_token: Optional[str]) -> None:
-        if x_demo_token and x_demo_token != cfg.demo_token:
-            raise HTTPException(status_code=403, detail="Invalid demo token")
+    def check_operator_token(x_operator_token: Optional[str]) -> None:
+        verify_token(x_operator_token, cfg.operator_token, realm="operator")
+
+    def svc_headers() -> dict[str, str]:
+        return {"X-Service-Token": cfg.service_token}
 
     async def safe_get(client: httpx.AsyncClient, url: str) -> tuple[bool, Any]:
         try:
@@ -146,21 +148,53 @@ def create_gateway_app(
     @app.get("/api/overview")
     async def overview() -> dict[str, Any]:
         store = get_store()
-        async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
-            p_ok, p_health = await safe_get(client, f"{proc_url}/health")
-            ma_ok, ma_health = await safe_get(client, f"{merch_urls['merchant_a']}/health")
-            mb_ok, mb_health = await safe_get(client, f"{merch_urls['merchant_b']}/health")
-            acc_ok, acc_data = await safe_get(client, f"{proc_url}/accounts")
-            dec_ok, dec_data = await safe_get(client, f"{proc_url}/decisions")
-            je_ok, je_data = await safe_get(client, f"{proc_url}/journal")
-            aud_ok, aud_data = await safe_get(client, f"{proc_url}/audit")
-            ra_ok, ra_data = await safe_get(client, f"{merch_urls['merchant_a']}/requests")
-            rb_ok, rb_data = await safe_get(client, f"{merch_urls['merchant_b']}/requests")
+        client = get_client()
+        (
+            (p_ok, p_health),
+            (ma_ok, ma_health),
+            (mb_ok, mb_health),
+            (acc_ok, acc_data),
+            (dec_ok, dec_data),
+            (je_ok, je_data),
+            (aud_ok, aud_data),
+            (ra_ok, ra_data),
+            (rb_ok, rb_data),
+        ) = await asyncio.gather(
+            safe_get(client, f"{proc_url}/health"),
+            safe_get(client, f"{merch_urls['merchant_a']}/health"),
+            safe_get(client, f"{merch_urls['merchant_b']}/health"),
+            safe_get(client, f"{proc_url}/accounts"),
+            safe_get(client, f"{proc_url}/decisions"),
+            safe_get(client, f"{proc_url}/journal"),
+            safe_get(client, f"{proc_url}/audit"),
+            safe_get(client, f"{merch_urls['merchant_a']}/requests"),
+            safe_get(client, f"{merch_urls['merchant_b']}/requests"),
+        )
 
         accounts = acc_data.get("accounts", []) if acc_ok else []
         decisions = dec_data.get("decisions", []) if dec_ok else []
         journal = je_data.get("entries", []) if je_ok else []
-        audit_verif = aud_data.get("verification", {"valid": False}) if aud_ok else {"valid": False}
+        if aud_ok:
+            audit_events = aud_data.get("events", [])
+            cp = store.get_audit_checkpoint("processor")
+            vr = verify_audit_chain(
+                audit_events,
+                expected_count=cp["event_count"] if cp else None,
+                expected_head_hash=cp["head_hash"] if cp else None,
+            )
+            audit_verif = {
+                "valid": vr.valid,
+                "chain_consistent": vr.chain_consistent,
+                "completeness_verified": vr.completeness_verified,
+                "checked_count": vr.checked_count,
+                "expected_count": vr.expected_count,
+                "first_failing_sequence": vr.first_failing_sequence,
+                "reason": vr.reason,
+            }
+            if vr.valid and audit_events:
+                store.update_audit_checkpoint(len(audit_events), audit_events[-1]["event_hash"], "processor")
+        else:
+            audit_verif = {"valid": False, "chain_consistent": False, "completeness_verified": False}
 
         oracle_dict: dict[str, Any] = {"passed": False, "violations": ["Processor unavailable"]}
         if acc_ok and dec_ok and je_ok:
@@ -211,13 +245,22 @@ def create_gateway_app(
 
     @app.get("/api/topology")
     async def topology() -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
-            p_ok, p_health = await safe_get(client, f"{proc_url}/health")
-            ma_ok, ma_health = await safe_get(client, f"{merch_urls['merchant_a']}/health")
-            mb_ok, mb_health = await safe_get(client, f"{merch_urls['merchant_b']}/health")
-            ea_ok, ea_data = await safe_get(client, f"{merch_urls['merchant_a']}/evidence")
-            eb_ok, eb_data = await safe_get(client, f"{merch_urls['merchant_b']}/evidence")
-            aud_ok, aud_data = await safe_get(client, f"{proc_url}/audit")
+        client = get_client()
+        (
+            (p_ok, p_health),
+            (ma_ok, ma_health),
+            (mb_ok, mb_health),
+            (ea_ok, ea_data),
+            (eb_ok, eb_data),
+            (aud_ok, aud_data),
+        ) = await asyncio.gather(
+            safe_get(client, f"{proc_url}/health"),
+            safe_get(client, f"{merch_urls['merchant_a']}/health"),
+            safe_get(client, f"{merch_urls['merchant_b']}/health"),
+            safe_get(client, f"{merch_urls['merchant_a']}/evidence"),
+            safe_get(client, f"{merch_urls['merchant_b']}/evidence"),
+            safe_get(client, f"{proc_url}/audit"),
+        )
 
         return {
             "timestamp": utc_now_iso(),
@@ -265,12 +308,20 @@ def create_gateway_app(
 
     @app.get("/api/transactions")
     async def transactions() -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
-            dec_ok, dec_data = await safe_get(client, f"{proc_url}/decisions")
-            je_ok, je_data = await safe_get(client, f"{proc_url}/journal")
-            aud_ok, aud_data = await safe_get(client, f"{proc_url}/audit")
-            ra_ok, ra_data = await safe_get(client, f"{merch_urls['merchant_a']}/requests")
-            rb_ok, rb_data = await safe_get(client, f"{merch_urls['merchant_b']}/requests")
+        client = get_client()
+        (
+            (dec_ok, dec_data),
+            (je_ok, je_data),
+            (aud_ok, aud_data),
+            (ra_ok, ra_data),
+            (rb_ok, rb_data),
+        ) = await asyncio.gather(
+            safe_get(client, f"{proc_url}/decisions"),
+            safe_get(client, f"{proc_url}/journal"),
+            safe_get(client, f"{proc_url}/audit"),
+            safe_get(client, f"{merch_urls['merchant_a']}/requests"),
+            safe_get(client, f"{merch_urls['merchant_b']}/requests"),
+        )
 
         return {
             "decisions": dec_data.get("decisions", []) if dec_ok else [],
@@ -284,19 +335,26 @@ def create_gateway_app(
         }
 
     @app.post("/api/payments")
-    async def submit_payment(req: GatewayPaymentRequest) -> dict[str, Any]:
+    async def submit_payment(
+        req: GatewayPaymentRequest,
+        x_operator_token: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
         if req.merchant not in merch_urls:
             raise HTTPException(status_code=400, detail=f"Unknown merchant '{req.merchant}'")
         m_url = merch_urls[req.merchant]
         payload = req.model_dump(exclude={"merchant"})
         client = get_client()
-        r = await client.post(f"{m_url}/payments", json=payload)
+        r = await client.post(f"{m_url}/payments", json=payload, headers=svc_headers())
         if r.status_code >= 400:
             raise HTTPException(status_code=r.status_code, detail=r.json().get("detail", r.text))
         return {"http_status": r.status_code, "merchant": req.merchant, "projection": r.json()}
 
     @app.post("/api/reconcile")
-    async def trigger_reconcile() -> dict[str, Any]:
+    async def trigger_reconcile(
+        x_operator_token: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
         res = await run_http_reconciliation(get_store(), cfg, merch_urls, proc_url, http_client=get_client())
         state["last_reconcile"] = {"timestamp": utc_now_iso(), "summary": res}
         return res
@@ -307,12 +365,14 @@ def create_gateway_app(
 
     @app.get("/api/oracle")
     async def oracle() -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
-            acc_resp = await client.get(f"{proc_url}/accounts")
-            dec_resp = await client.get(f"{proc_url}/decisions")
-            je_resp = await client.get(f"{proc_url}/journal")
-            ra_ok, ra_data = await safe_get(client, f"{merch_urls['merchant_a']}/requests")
-            rb_ok, rb_data = await safe_get(client, f"{merch_urls['merchant_b']}/requests")
+        client = get_client()
+        acc_resp, dec_resp, je_resp, (ra_ok, ra_data), (rb_ok, rb_data) = await asyncio.gather(
+            client.get(f"{proc_url}/accounts"),
+            client.get(f"{proc_url}/decisions"),
+            client.get(f"{proc_url}/journal"),
+            safe_get(client, f"{merch_urls['merchant_a']}/requests"),
+            safe_get(client, f"{merch_urls['merchant_b']}/requests"),
+        )
 
         accounts = acc_resp.json()["accounts"]
         seed_map = {a["account_id"]: int(a["seed_balance"]) for a in accounts} or dict(DEFAULT_SEED_ACCOUNTS)
@@ -332,9 +392,9 @@ def create_gateway_app(
 
     @app.post("/api/chaos/faults")
     async def set_chaos_faults(
-        req: ChaosFaultRequest, x_demo_token: Optional[str] = Header(default=None)
+        req: ChaosFaultRequest, x_operator_token: Optional[str] = Header(default=None)
     ) -> dict[str, Any]:
-        check_token(x_demo_token)
+        check_operator_token(x_operator_token)
         target_map = {"processor": proc_url, **merch_urls}
         if req.target not in target_map:
             raise HTTPException(status_code=400, detail=f"Unknown target '{req.target}'")
@@ -342,7 +402,7 @@ def create_gateway_app(
             r = await client.post(
                 f"{target_map[req.target]}/faults",
                 json=req.fault,
-                headers={"X-Demo-Token": cfg.demo_token},
+                headers=svc_headers(),
             )
             if r.status_code >= 400:
                 raise HTTPException(status_code=r.status_code, detail=r.text)
@@ -350,9 +410,9 @@ def create_gateway_app(
 
     @app.post("/api/chaos/stage-mismatch")
     async def stage_mismatch(
-        req: StageMismatchRequest, x_demo_token: Optional[str] = Header(default=None)
+        req: StageMismatchRequest, x_operator_token: Optional[str] = Header(default=None)
     ) -> dict[str, Any]:
-        check_token(x_demo_token)
+        check_operator_token(x_operator_token)
         staged = get_store().stage_observation(
             canonical_op_id=req.canonical_op_id,
             merchant_id=req.merchant_id,
@@ -363,7 +423,8 @@ def create_gateway_app(
         return {"staged": staged, "reconcile_summary": rec}
 
     @app.post("/api/chaos/tamper-test")
-    async def tamper_test() -> dict[str, Any]:
+    async def tamper_test(x_operator_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
         async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
             aud_resp = await client.get(f"{proc_url}/audit")
             aud_resp.raise_for_status()
@@ -376,44 +437,53 @@ def create_gateway_app(
         target_idx = min(1, len(tampered) - 1)
         tampered[target_idx]["payload"]["tampered_probe"] = True
         tamper_verif = verify_audit_chain(tampered)
+        truncated = copy.deepcopy(events[:-1])
+        trunc_verif = verify_audit_chain(
+            truncated,
+            expected_count=len(events),
+            expected_head_hash=events[-1]["event_hash"],
+        )
         return {
-            "note": "Non-destructive tamper test executed on an in-memory copy of audit events.",
+            "note": "Non-destructive tamper and suffix-truncation tests executed on in-memory copies. Local checkpoints cannot protect against an attacker controlling every local storage location.",
             "original_valid": original_verif.valid,
             "original_count": original_verif.checked_count,
             "tampered_valid": tamper_verif.valid,
             "first_failing_sequence": tamper_verif.first_failing_sequence,
             "reason": tamper_verif.reason,
+            "truncated_valid": trunc_verif.valid,
+            "truncated_completeness_verified": trunc_verif.completeness_verified,
+            "truncated_reason": trunc_verif.reason,
         }
 
     @app.post("/api/chaos/retry-outbox")
-    async def retry_outbox(merchant: str = "merchant_a", x_demo_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
-        check_token(x_demo_token)
+    async def retry_outbox(merchant: str = "merchant_a", x_operator_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
         if merchant not in merch_urls:
             raise HTTPException(status_code=400, detail="Unknown merchant")
         async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
             r = await client.post(
                 f"{merch_urls[merchant]}/outbox/retry",
-                headers={"X-Demo-Token": cfg.demo_token},
+                headers=svc_headers(),
             )
             return r.json()
 
     @app.post("/api/chaos/reset")
-    async def reset_demo(x_demo_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
-        check_token(x_demo_token)
+    async def reset_demo(x_operator_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
         get_store().reset()
         client = get_client()
         await client.post(
             f"{proc_url}/seed",
             json={"accounts": DEFAULT_SEED_ACCOUNTS, "reset": True},
-            headers={"X-Demo-Token": cfg.demo_token},
+            headers=svc_headers(),
         )
         await client.post(
             f"{proc_url}/faults",
             json={"drop_next_ack": False, "crash_point": None},
-            headers={"X-Demo-Token": cfg.demo_token},
+            headers=svc_headers(),
         )
         for m_url in merch_urls.values():
-            await client.post(f"{m_url}/reset", headers={"X-Demo-Token": cfg.demo_token})
+            await client.post(f"{m_url}/reset", headers=svc_headers())
         return {"status": "reset_complete", "accounts": DEFAULT_SEED_ACCOUNTS}
 
     @app.get("/api/benchmark")
@@ -424,12 +494,12 @@ def create_gateway_app(
         return {"status": "VERIFIED", "data": json.loads(summary_path.read_text(encoding="utf-8"))}
 
     @app.post("/api/demo/run")
-    async def run_guided_demo(x_demo_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
-        check_token(x_demo_token)
+    async def run_guided_demo(x_operator_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
         steps: list[dict[str, Any]] = []
         async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
             # 1. Reset clean seed
-            await reset_demo(x_demo_token=cfg.demo_token)
+            await reset_demo(x_operator_token=cfg.operator_token)
             steps.append({"step": 1, "name": "Clean Seed", "status": "OK", "detail": DEFAULT_SEED_ACCOUNTS})
 
             # 2. Normal payment + cross-merchant identical replay
@@ -443,6 +513,7 @@ def create_gateway_app(
                         "currency": "FNR",
                         "idempotency_key": "demo-pay-1",
                     },
+                    headers=svc_headers(),
                 )
             ).json()
             p1_replay = (
@@ -455,6 +526,7 @@ def create_gateway_app(
                         "currency": "FNR",
                         "idempotency_key": "demo-pay-1",
                     },
+                    headers=svc_headers(),
                 )
             ).json()
             steps.append({
@@ -474,6 +546,7 @@ def create_gateway_app(
                     "currency": "FNR",
                     "idempotency_key": "demo-pay-1",
                 },
+                headers=svc_headers(),
             )
             steps.append({
                 "step": 3,
@@ -486,7 +559,7 @@ def create_gateway_app(
             await client.post(
                 f"{merch_urls['merchant_a']}/faults",
                 json={"drop_next_ack": True},
-                headers={"X-Demo-Token": cfg.demo_token},
+                headers=svc_headers(),
             )
             lost_ack_proj = (
                 await client.post(
@@ -498,6 +571,7 @@ def create_gateway_app(
                         "currency": "FNR",
                         "idempotency_key": "demo-lost-ack",
                     },
+                    headers=svc_headers(),
                 )
             ).json()
             proc_dec = (
@@ -739,7 +813,8 @@ def create_gateway_app(
         )
 
     @app.post("/api/reconcile/dry-run")
-    async def reconcile_dry_run() -> dict[str, Any]:
+    async def reconcile_dry_run(x_operator_token: Optional[str] = Header(default=None)) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
         client = get_client()
         dec_ok, dec_data = await safe_get(client, f"{proc_url}/decisions")
         if not dec_ok:
@@ -777,7 +852,11 @@ def create_gateway_app(
         return {"dry_run": True, "planned_actions_count": len(planned), "planned_actions": planned}
 
     @app.post("/api/reconcile/csv")
-    async def reconcile_csv(req: CsvReconcileRequest) -> dict[str, Any]:
+    async def reconcile_csv(
+        req: CsvReconcileRequest,
+        x_operator_token: Optional[str] = Header(default=None),
+    ) -> dict[str, Any]:
+        check_operator_token(x_operator_token)
         import csv
         import io
         from backend.common.protocol import ProtocolValidationError, TxStatus, validate_amount
