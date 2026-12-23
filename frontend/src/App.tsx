@@ -24,9 +24,41 @@ const WORKSPACES: { id: WorkspaceId; label: string; key: string }[] = [
   { id: "analytics", label: "Analytics & Incidents", key: "8" },
 ];
 
+const NAV_ICONS: Record<WorkspaceId, string> = {
+  command: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  explorer: "M4 7h16 M4 12h16 M4 17h10 M17 15l3 3-3 3",
+  temporal: "M3 6h7 M8 12h9 M14 18h7 M5 3v18",
+  ledger: "M4 4h16v16H4z M10 4v16 M4 10h16 M4 15h16",
+  reconcile: "M4 7h15l-3-3 M20 17H5l3 3 M19 7l-3 3 M5 17l3-3",
+  infra: "M4 4h6v6H4z M14 14h6v6h-6z M7 10v7h7 M10 7h7v7",
+  integrity: "M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6z M8 12l3 3 5-6",
+  analytics: "M4 20V4 M4 20h16 M8 16v-5 M13 16V7 M18 16v-9",
+};
+const SUBTITLES: Record<WorkspaceId, string> = {
+  command: "Live settlement state, ledger integrity and operational exposure.",
+  explorer: "Inspect canonical decisions and merchant observations.",
+  temporal: "Investigate the sequence of observed events across independent nodes.",
+  ledger: "Trace account balances to authoritative double-entry postings.",
+  reconcile: "Investigate conflicting observations and review recovery actions.",
+  infra: "Operate the isolated payment simulation and inject controlled faults.",
+  integrity: "Verify financial invariants and export transaction evidence.",
+  analytics: "Measured recovery, correctness and performance under faults.",
+};
+function WorkspaceIcon({ id }: { id: WorkspaceId }) {
+  return <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={NAV_ICONS[id]}/></svg>;
+}
+const fmt = (value: number | null | undefined) => value == null ? "—" : new Intl.NumberFormat("en-IN").format(value);
+const accountName = (id: string) => id.replace(/^acc_/, "").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+function Comparison({ title, baseline, resilient }: { title: string; baseline: number; resilient: number }) {
+  const max = Math.max(baseline, resilient, 1);
+  return <section className="comparison"><div className="panel-title">{title}</div>
+    {[[ "Naive baseline", baseline, "var(--crimson)"], ["LedgerLock", resilient, "var(--sage)"]].map(([label, value, color]) => <div key={String(label)} className="comparison-row"><span>{label}</span><div className="bar-track"><div className="bar-fill" style={{width: Number(value) / max * 100 + "%", background: String(color)}}/></div><strong className="num">{value}</strong></div>)}
+  </section>;
+}
+
 function badge(val: string | boolean) {
   const s = String(val);
-  if (["CONFIRMED", "AUTO_RESOLVED", "MATCHED", "ok", "true", "PASSED", "VALID", "VERIFIED_ZERO"].includes(s)) {
+  if (["ORACLE PASSED", "CONFIRMED", "AUTO_RESOLVED", "MATCHED", "ok", "true", "PASSED", "VALID", "VERIFIED_ZERO"].includes(s)) {
     return <span className="badge sage">{s === "true" ? "PASSED" : s}</span>;
   }
   if (["PENDING", "OPEN", "REVIEW_REQUIRED", "CALLBACK_SYNC", "PARTITIONED", "UNAVAILABLE"].includes(s)) {
@@ -61,6 +93,7 @@ export default function App() {
   const [benchData, setBenchData] = useState<any>(null);
   const [blast, setBlast] = useState<any>(null);
   const [postmortem, setPostmortem] = useState<any>(null);
+  const [lastSync, setLastSync] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -71,6 +104,7 @@ export default function App() {
   const [timeline, setTimeline] = useState<any>(null);
   const [scrubIndex, setScrubIndex] = useState<number>(0);
   const [passport, setPassport] = useState<any>(null);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [selectedAccount, setSelectedAccount] = useState<string>("acc_alice");
   const [caseFilter, setCaseFilter] = useState<string>("ALL");
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
@@ -95,12 +129,12 @@ export default function App() {
 
   const searchRef = useRef<HTMLInputElement>(null);
   const pollingRef = useRef<boolean>(false);
+  const evidenceRequest = useRef(0);
 
   const refreshAll = useCallback(async () => {
     if (pollingRef.current) return;
     pollingRef.current = true;
     try {
-      setError(null);
       const [ov, top, tx, cas, bm, br, pm] = await Promise.all([
         apiGet<any>("/overview"),
         apiGet<any>("/topology"),
@@ -110,6 +144,7 @@ export default function App() {
         apiGet<any>("/blast-radius"),
         apiGet<any>("/incidents/postmortem"),
       ]);
+      setError(null);
       setOverview(ov);
       setTopology(top);
       setTxData(tx);
@@ -117,6 +152,7 @@ export default function App() {
       setBenchData(bm);
       setBlast(br);
       setPostmortem(pm);
+      setLastSync(new Date().toISOString());
     } catch (e: any) {
       setError(e?.message || "Gateway unreachable");
     } finally {
@@ -131,17 +167,25 @@ export default function App() {
   }, [refreshAll]);
 
   const loadOpEvidence = useCallback(async (opId: string) => {
+    const request = ++evidenceRequest.current;
     setSelectedOpId(opId);
+    setTimeline(null);
+    setPassport(null);
+    setEvidenceError(null);
     try {
-      const [tl, pp] = await Promise.all([
+      const [tl, pp] = await Promise.allSettled([
         apiGet<any>(`/transactions/${opId}/timeline`),
         apiGet<any>(`/transactions/${opId}/passport`),
       ]);
-      setTimeline(tl);
-      setScrubIndex(Math.max(0, (tl.events?.length || 1) - 1));
-      setPassport(pp);
+      if (request !== evidenceRequest.current) return;
+      if (tl.status === "fulfilled") {
+        setTimeline(tl.value);
+        setScrubIndex(Math.max(0, (tl.value.events?.length || 1) - 1));
+      }
+      if (pp.status === "fulfilled") setPassport(pp.value);
+      if (tl.status === "rejected" || pp.status === "rejected") setEvidenceError("Some transaction evidence is unavailable. Retry after the processor is reachable.");
     } catch (e: any) {
-      setError(e?.message || "Failed to load operation trace");
+      if (request === evidenceRequest.current) setEvidenceError(e?.message || "Failed to load operation trace");
     }
   }, []);
 
@@ -205,10 +249,10 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (selectedDecision && !selectedOpId) {
+    if (["explorer", "temporal", "integrity"].includes(ws) && selectedDecision && (!selectedOpId || selectedDecision.canonical_op_id !== selectedOpId)) {
       loadOpEvidence(selectedDecision.canonical_op_id);
     }
-  }, [selectedDecision, selectedOpId, loadOpEvidence]);
+  }, [selectedDecision, selectedOpId, loadOpEvidence, ws]);
 
   const filteredCases = useMemo(
     () => cases.filter((c) => caseFilter === "ALL" || c.status === caseFilter),
@@ -258,22 +302,23 @@ export default function App() {
       <aside className="rail" aria-label="Workspace Navigation">
         <div className="rail-brand">
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-            <rect width="24" height="24" rx="5" fill="#121821" stroke="#3b82f6" strokeWidth="1.5" />
-            <path d="M7 12h10M12 7v10" stroke="#60a5fa" strokeWidth="1.8" strokeLinecap="round" />
+            <rect width="24" height="24" rx="5" fill="#d3e8dd" />
+            <path d="M6 6h5v12H6zM13 6h5v5h-5zM13 13h5v5h-5z" fill="#192c24" />
           </svg>
           <div>
             <div className="rail-brand-title">LEDGERLOCK</div>
-            <div className="rail-brand-sub">Settlement Control Plane</div>
+            <div className="rail-brand-sub">Settlement operations</div>
           </div>
         </div>
+        <div className="nav-caption">WORKSPACES</div>
         <nav className="rail-nav">
           {WORKSPACES.map((item) => (
             <button
               key={item.id}
               className={`rail-btn ${ws === item.id ? "active" : ""}`}
-              onClick={() => setWs(item.id)}
+              onClick={() => setWs(item.id)} aria-current={ws === item.id ? "page" : undefined}
             >
-              <span>{item.label}</span>
+              <span className="nav-item-label"><WorkspaceIcon id={item.id}/>{item.label}</span>
               <span className="kbd">{item.key}</span>
             </button>
           ))}
@@ -287,14 +332,13 @@ export default function App() {
       <div className="main-col">
         <header className="topbar">
           <div className="topbar-left">
-            <span className="topbar-title">{activeWorkspace.label}</span>
-            {overview?.oracle?.passed ? badge("ORACLE PASSED") : badge("ORACLE CHECK")}
+            <span className="topbar-title">Operations <span className="breadcrumb-slash">/</span> {activeWorkspace.label}</span>
           </div>
           <div className="topbar-actions">
             <input
               ref={searchRef}
               className="search-input"
-              placeholder="Search op ID, payer, key ( / )"
+              aria-label="Search operations" placeholder="Search operations  /"
               value={globalQuery}
               onChange={(e) => {
                 setGlobalQuery(e.target.value);
@@ -303,169 +347,67 @@ export default function App() {
             />
             <button className="btn secondary" onClick={() => setCmdOpen(true)}>⌘K</button>
             <button className="btn secondary" onClick={refreshAll} disabled={busy}>Refresh</button>
-            <span className="sim-pill">Isolated Simulation · FNR</span>
+            <span className="sim-pill"><i className={error ? "live-dot bad" : lastSync ? "live-dot" : "live-dot waiting"}/>{error ? "Refresh failed" : lastSync ? "Local simulation" : "Connecting"}</span>
           </div>
         </header>
 
         <main className="content">
-          {error && <div className="alert-err" role="alert">{error}</div>}
+          <div className="page-heading"><div><h1>{activeWorkspace.label}</h1><p>{SUBTITLES[ws]}</p></div><div className="sync-label"><span>LAST SNAPSHOT</span><strong>{lastSync ? new Date(lastSync).toLocaleTimeString() : "Not received"}</strong></div></div>
+          {error && <div className="alert-err" role="alert">Data may be stale. {error}</div>}
+          {evidenceError && ["explorer", "temporal", "integrity"].includes(ws) && <div className="alert-err" role="alert">{evidenceError} {selectedDecision && <button className="btn secondary" onClick={()=>loadOpEvidence(selectedDecision.canonical_op_id)}>Retry evidence</button>}</div>}
 
-          {/* 1. COMMAND CENTER (Midday + Formance: hairline KPI strip + 62/38 asymmetric layout) */}
           {ws === "command" && (
-            <div>
-              <div className="kpi-strip">
-                <div className="kpi-seg">
-                  <div className="kpi-label">Authoritative Conservation</div>
-                  <div className="kpi-value num">{overview?.oracle?.stored_total ?? "—"} FNR</div>
-                  <div className="kpi-sub">Oracle {overview?.oracle?.passed ? badge("PASSED") : badge("FAIL")} · Audit {overview?.audit_verification?.valid ? badge("VALID") : badge("FAIL")}</div>
+            <div className="command-workspace">
+              <section className="settlement-summary">
+                <div className="settlement-total">
+                  <div className="kpi-label">Authoritative ledger total</div>
+                  <div className="hero-value num">{fmt(overview?.oracle?.stored_total)} <small>FNR minor</small></div>
+                  <div className="settlement-meta">{overview ? badge(overview.oracle?.passed ? "PASSED" : "FAIL") : badge("UNAVAILABLE")} <span>Independent correctness oracle</span></div>
                 </div>
-                <div className="kpi-seg">
-                  <div className="kpi-label">Queued Pending Value (Uncertain)</div>
-                  <div className="kpi-value num" style={{ color: (blast?.queued_pending_value_minor ?? 0) > 0 ? "var(--amber)" : "var(--text-primary)" }}>
-                    {blast?.queued_pending_value_minor ?? 0} FNR
+                <div className="summary-metrics">
+                  <div><span className="kpi-label">Queued value (uncertain)</span><strong className="num">{fmt(blast?.queued_pending_value_minor)}</strong><small>Not financial loss</small></div>
+                  <div><span className="kpi-label">Balance discrepancy</span><strong className="num" style={{color: blast?.discrepancy_status === "VERIFIED_ZERO" ? "var(--sage)" : "var(--amber)"}}>{fmt(blast?.balance_discrepancy_minor)}</strong><small>{blast?.discrepancy_status || "Unavailable"}</small></div>
+                  <div><span className="kpi-label">Requires review</span><strong className="num">{fmt(overview?.reconciliation_summary?.review_required)}</strong><small>Open: {fmt(overview?.reconciliation_summary?.open)}</small></div>
+                </div>
+              </section>
+              {divergences.length > 0 && <section className="incident-banner"><div><strong>{divergences.length} delayed or divergent merchant observation(s)</strong><div>Authoritative decisions exist while merchant requests remain pending.</div>{divergences.map(d => <div key={d.merchant_req_id} className="mono">{d.node} · {d.canonical_op_id} · {badge(d.status)} → {badge(decisions.find(x => x.canonical_op_id === d.canonical_op_id)?.status || "UNKNOWN")}</div>)}</div><button className="btn secondary" onClick={() => setWs("reconcile")}>Investigate →</button></section>}
+              <div className="overview-grid">
+                <section className="panel topology-panel">
+                  <div className="panel-header"><div><span className="panel-title">Settlement network</span><div className="panel-subtitle">Three isolated financial services · one authoritative ledger</div></div><button className="pill-btn" onClick={() => setWs("infra")}>Infrastructure ↗</button></div>
+                  <div className="network-canvas">
+                    {["merchant_a", "merchant_b"].map((id, i) => {
+                      const n = topology?.nodes?.find((x: any) => x.id === id);
+                      const l = topology?.links?.find((x: any) => x.source === id);
+                      const proc = topology?.nodes?.find((x: any) => x.id === "processor");
+                      const linked = n?.online && proc?.online && l && !l.send_partitioned && !l.receive_partitioned;
+                      const linkState = !n || !proc || !l ? "Unknown" : linked ? "Connected" : !n.online || !proc.online ? "Offline" : "Partitioned";
+                      return <div className={"network-route route-" + i} key={id}><div className="network-node"><div className="node-identity"><WorkspaceIcon id="infra"/><strong>Merchant {i === 0 ? "A" : "B"}</strong></div><span className="node-meta">PID {n?.health?.pid ?? "—"} · SQLite WAL</span><div className="node-status"><i className={n?.online ? "live-dot" : "live-dot waiting"}/>{n ? n.online ? "Online" : "Offline" : "Unknown"}<span>{fmt(overview?.outbox_backlog?.[id])} queued</span></div></div><div className={"network-link " + (linked ? "connected" : "")}><span>{linkState}</span><div className="wire"/><span className="link-direction">HTTP →</span></div></div>
+                    })}
+                    <div className="network-node processor-node"><div className="node-identity"><WorkspaceIcon id="ledger"/><strong>Processor</strong></div><span className="node-meta">Authoritative · SQLite WAL</span><div className="node-balance num">{fmt(overview?.oracle?.stored_total)}</div><span className="node-meta">FNR minor · integer ledger</span><div className="node-status"><i className={topology?.nodes?.find((n:any) => n.id === "processor")?.online ? "live-dot" : "live-dot waiting"}/>{topology?.nodes?.find((n:any) => n.id === "processor") ? topology.nodes.find((n:any) => n.id === "processor").online ? "Online" : "Offline" : "Unknown"}</div></div>
                   </div>
-                  <div className="kpi-sub">In-flight / partitioned only — not loss</div>
-                </div>
-                <div className="kpi-seg">
-                  <div className="kpi-label">Balance Discrepancy (Oracle)</div>
-                  <div
-                    className="kpi-value num"
-                    style={{
-                      color:
-                        blast?.balance_discrepancy_minor === null || blast?.balance_discrepancy_minor === undefined
-                          ? "var(--amber)"
-                          : blast.balance_discrepancy_minor > 0
-                            ? "var(--crimson)"
-                            : "var(--sage)",
-                    }}
-                  >
-                    {blast?.balance_discrepancy_minor === null || blast?.balance_discrepancy_minor === undefined
-                      ? "UNKNOWN / UNAVAILABLE"
-                      : `${blast.balance_discrepancy_minor} FNR`}
-                  </div>
-                  <div className="kpi-sub">Status: {blast?.discrepancy_status || "UNAVAILABLE"}</div>
-                </div>
-                <div className="kpi-seg">
-                  <div className="kpi-label">Exception Queue</div>
-                  <div className="kpi-value num">{overview?.reconciliation_summary?.review_required ?? 0}</div>
-                  <div className="kpi-sub">Open {overview?.reconciliation_summary?.open ?? 0} · Auto-resolved {overview?.reconciliation_summary?.auto_resolved ?? 0}</div>
-                </div>
+                  <div className="network-footer"><span><i className="live-dot"/> Connected link</span><span><i className="live-dot waiting"/> Interrupted or unknown</span><span>Connectivity, not message delivery</span></div>
+                </section>
+                <section className="panel lifecycle-panel">
+                  <div className="panel-header"><div><span className="panel-title">Canonical decisions</span><div className="panel-subtitle">Authoritative processor records</div></div></div>
+                  <div className="lifecycle-total num">{overview?.nodes?.processor?.online ? fmt(overview?.decision_counts?.total) : "—"}</div>
+                  <div className="lifecycle-track">{["confirmed","failed","reversed"].map((st,i) => <div key={st} style={{width: (overview?.decision_counts?.[st] || 0) / Math.max(1, overview?.decision_counts?.total || 0)*100 + "%", background: ["var(--sage)","var(--crimson)","var(--steel)"][i]}}/>)}</div>
+                  {["confirmed","failed","reversed"].map((st,i) => <button key={st} className="lifecycle-row" onClick={()=>{setStatusFilter(st.toUpperCase());setWs("explorer")}}><span><i style={{background:["var(--sage)","var(--crimson)","var(--steel)"][i]}}/>{st}</span><strong className="num">{overview?.nodes?.processor?.online ? fmt(overview?.decision_counts?.[st]) : "—"}</strong></button>)}
+                  <div className="audit-line"><WorkspaceIcon id="integrity"/><span>Audit hash chain</span>{overview?.nodes?.processor?.online ? badge(overview.audit_verification?.valid ? "VALID" : "FAIL") : badge("UNAVAILABLE")}</div>
+                </section>
+                <section className="panel activity-panel">
+                  <div className="panel-header"><div><span className="panel-title">Recent decisions</span><div className="panel-subtitle">Select a payment to inspect evidence</div></div><button className="pill-btn" onClick={()=>{setStatusFilter("ALL");setWs("explorer")}}>All payments ↗</button></div>
+                  <div className="table-wrap"><table><thead><tr><th>Operation</th><th>Route</th><th className="right">Amount</th><th>Status</th></tr></thead><tbody>
+                  {decisions.slice(0,6).map(d=><tr key={d.canonical_op_id} className="clickable" onClick={()=>{loadOpEvidence(d.canonical_op_id);setWs("explorer")}}><td className="mono">{d.canonical_op_id.slice(0,13)}…</td><td>{accountName(d.payer_id)} → {accountName(d.payee_id)}</td><td className="num right">{fmt(d.amount)}</td><td>{badge(d.status)}</td></tr>)}
+                  {!decisions.length && <tr><td colSpan={4} className="empty-state">{!overview?.nodes?.processor?.online ? "Processor data unavailable." : "No canonical decisions yet."} <button className="pill-btn" onClick={()=>setWs("infra")}>Open operation composer</button></td></tr>}
+                  </tbody></table></div>
+                </section>
+                <section className="panel accounts-panel">
+                  <div className="panel-header"><div><span className="panel-title">Account balances</span><div className="panel-subtitle">Authoritative · FNR minor</div></div><button className="pill-btn" onClick={()=>setWs("ledger")}>Ledger ↗</button></div>
+                  {(overview?.accounts || []).map((a:any)=><button className="account-row" key={a.account_id} onClick={()=>{setSelectedAccount(a.account_id);setWs("ledger")}}><span className="account-avatar">{accountName(a.account_id).slice(0,1)}</span><span><strong>{accountName(a.account_id)}</strong><small className="mono">{a.account_id}</small></span><strong className="num">{fmt(a.balance)}</strong></button>)}
+                  {!overview?.accounts?.length && <div className="empty-state">No authoritative balance snapshot.</div>}
+                </section>
               </div>
-
-              {divergences.length > 0 && (
-                <div className="panel" style={{ borderColor: "rgba(245, 158, 11, 0.5)", marginBottom: 14 }}>
-                  <div className="panel-header">
-                    <span className="panel-title" style={{ color: "var(--amber)" }}>Active Split-Brain Divergence</span>
-                    <button className="btn secondary" onClick={() => setWs("reconcile")}>Triage in Reconciliation</button>
-                  </div>
-                  {divergences.map((d) => (
-                    <div key={d.merchant_req_id} className="mono" style={{ fontSize: 12, padding: "3px 0" }}>
-                      {d.node} ({d.merchant_req_id}) {badge("PENDING")} ↔ Processor ({d.canonical_op_id}) {badge("CONFIRMED")} · {d.amount} FNR
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="asym-62-38">
-                <div className="grid" style={{ gap: 14 }}>
-                  <div className="panel">
-                    <div className="panel-header">
-                      <span className="panel-title">Live Settlement Topology</span>
-                      <span className="kpi-sub">Independent SQLite WAL processes</span>
-                    </div>
-                    <svg viewBox="0 0 460 150" width="100%" style={{ background: "var(--bg-obsidian)", borderRadius: 6, border: "1px solid var(--border)" }}>
-                      {(topology?.links || []).map((l: any, idx: number) => {
-                        const y = idx === 0 ? 40 : 110;
-                        const active = !l.send_partitioned && !l.receive_partitioned;
-                        return (
-                          <line
-                            key={l.source}
-                            x1="146" y1={y} x2="308" y2="75"
-                            stroke={active ? "#3b82f6" : "#fbbf24"}
-                            strokeWidth="2"
-                            strokeDasharray={active ? "5 4" : "3 6"}
-                          >
-                            {active && <animate attributeName="stroke-dashoffset" from="18" to="0" dur="1.5s" repeatCount="indefinite" />}
-                          </line>
-                        );
-                      })}
-                      <rect x="14" y="18" width="132" height="44" rx="5" fill="#0d1117" stroke={overview?.nodes?.merchant_a?.online ? "#34d399" : "#f87171"} strokeWidth="1.5" />
-                      <text x="80" y="38" fill="#eef2f6" fontSize="11.5" fontWeight="600" textAnchor="middle">Merchant A</text>
-                      <text x="80" y="53" fill="#64748b" fontSize="10" fontFamily="JetBrains Mono" textAnchor="middle">:8101 · PID {overview?.nodes?.merchant_a?.data?.pid ?? "—"}</text>
-
-                      <rect x="14" y="88" width="132" height="44" rx="5" fill="#0d1117" stroke={overview?.nodes?.merchant_b?.online ? "#34d399" : "#f87171"} strokeWidth="1.5" />
-                      <text x="80" y="108" fill="#eef2f6" fontSize="11.5" fontWeight="600" textAnchor="middle">Merchant B</text>
-                      <text x="80" y="123" fill="#64748b" fontSize="10" fontFamily="JetBrains Mono" textAnchor="middle">:8102 · PID {overview?.nodes?.merchant_b?.data?.pid ?? "—"}</text>
-
-                      <rect x="308" y="47" width="138" height="56" rx="5" fill="#0d1117" stroke={overview?.nodes?.processor?.online ? "#3b82f6" : "#f87171"} strokeWidth="1.8" />
-                      <text x="377" y="71" fill="#93c5fd" fontSize="12" fontWeight="600" textAnchor="middle">Processor Ledger</text>
-                      <text x="377" y="88" fill="#64748b" fontSize="10" fontFamily="JetBrains Mono" textAnchor="middle">:8100 · PID {overview?.nodes?.processor?.data?.pid ?? "—"}</text>
-                    </svg>
-                  </div>
-
-                  <div className="panel">
-                    <div className="panel-header">
-                      <span className="panel-title">Recent Canonical Activity</span>
-                      <button className="pill-btn" onClick={() => setWs("explorer")}>Open Explorer</button>
-                    </div>
-                    <div className="table-wrap">
-                      <table>
-                        <thead><tr><th>Op ID</th><th>Route</th><th style={{ textAlign: "right" }}>Amount</th><th>Status</th></tr></thead>
-                        <tbody>
-                          {decisions.slice(0, 6).map((d) => (
-                            <tr key={d.canonical_op_id} className="clickable" onClick={() => { loadOpEvidence(d.canonical_op_id); setWs("explorer"); }}>
-                              <td className="mono">{d.canonical_op_id.slice(0, 14)}…</td>
-                              <td className="mono">{d.payer_id} → {d.payee_id}</td>
-                              <td className="num" style={{ textAlign: "right" }}>{d.amount}</td>
-                              <td>{badge(d.status)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid" style={{ gap: 14 }}>
-                  <div className="panel">
-                    <div className="panel-header">
-                      <span className="panel-title">Authoritative Account Balances</span>
-                      <span className="kpi-sub">FNR minor</span>
-                    </div>
-                    <div className="table-wrap">
-                      <table>
-                        <thead><tr><th>Account</th><th style={{ textAlign: "right" }}>Balance</th><th style={{ textAlign: "right" }}>Delta</th></tr></thead>
-                        <tbody>
-                          {(overview?.accounts || []).map((a: any) => (
-                            <tr key={a.account_id} className="clickable" onClick={() => { setSelectedAccount(a.account_id); setWs("ledger"); }}>
-                              <td className="mono">{a.account_id}</td>
-                              <td className="num" style={{ textAlign: "right" }}><strong>{a.balance}</strong></td>
-                              <td className="num" style={{ textAlign: "right", color: a.balance - a.seed_balance >= 0 ? "var(--sage)" : "var(--amber)" }}>
-                                {a.balance - a.seed_balance > 0 ? `+${a.balance - a.seed_balance}` : a.balance - a.seed_balance}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  <div className="panel">
-                    <div className="panel-header">
-                      <span className="panel-title">Financial Blast Radius</span>
-                    </div>
-                    {(blast?.affected_nodes || []).length === 0 ? (
-                      <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>All nodes healthy; zero queued partition exposure.</div>
-                    ) : (
-                      blast.affected_nodes.map((n: any) => (
-                        <div key={n.node} className="mono" style={{ fontSize: 11.5, padding: "4px 0", borderBottom: "1px solid var(--border)" }}>
-                          {n.node}: pending={n.pending_count} ({n.pending_value_minor} FNR) · partition_send={String(n.partition_send)}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              </div>
+              <section className="panel exposure-panel"><div className="panel-header"><div><span className="panel-title">Financial blast radius</span><div className="panel-subtitle">Known queued exposure, not confirmed loss</div></div></div>{!blast ? <div className="empty-state">Exposure data unavailable.</div> : !blast.affected_nodes.length ? <div className="exposure-clear"><i className="live-dot"/>No affected nodes reported in the latest snapshot.</div> : blast.affected_nodes.map((n:any)=><div key={n.node} className="exposure-row"><strong>{n.node}</strong>{badge(n.online ? n.partition_send || n.partition_receive ? "PARTITIONED" : "PENDING" : "DOWN")}<span>{n.pending_count} observed pending</span><strong className="num">{fmt(n.pending_value_minor)} FNR</strong></div>)}</section>
             </div>
           )}
 
@@ -514,7 +456,7 @@ export default function App() {
                   {selectedDecision && (
                     <div style={{ display: "flex", gap: 6 }}>
                       <button className="btn secondary" onClick={() => { loadOpEvidence(selectedDecision.canonical_op_id); setWs("temporal"); }}>Trace</button>
-                      <button className="btn" onClick={() => passport && downloadJson(passport, `${selectedDecision.canonical_op_id}_passport.json`)}>Export Passport</button>
+                      <button className="btn" disabled={!passport} onClick={() => passport && downloadJson(passport, `${selectedDecision.canonical_op_id}_passport.json`)}>Export Passport</button>
                     </div>
                   )}
                 </div>
@@ -607,32 +549,17 @@ export default function App() {
                     <span className="num" style={{ fontSize: 12 }}>Span {scrubIndex + 1} / {timeline.events.length}</span>
                   </div>
 
-                  {(["merchant_a", "merchant_b", "processor", "reconciler"] as const).map((lane) => {
-                    const laneEvents = timeline.events
-                      .map((ev: any, i: number) => ({ ...ev, _idx: i }))
-                      .filter((ev: any) => ev._idx <= scrubIndex && ev.lane === lane);
-                    return (
-                      <div key={lane} className="lane-row">
-                        <div className="mono" style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>{lane}</div>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          {laneEvents.map((ev: any) => (
-                            <div
-                              key={ev._idx}
-                              className={`span-chip ${ev._idx === scrubIndex ? "active" : ""}`}
-                              onClick={() => setScrubIndex(ev._idx)}
-                            >
-                              <div><strong>{ev.event_type}</strong> {badge(ev.status)}</div>
-                              <div className="mono" style={{ color: "var(--text-muted)", fontSize: 10 }}>
-                                {ev.timestamp} · {ev.timestamp_kind} {ev.inferred_causal_link ? "· INFERRED" : ""}
-                              </div>
-                            </div>
-                          ))}
-                          {laneEvents.length === 0 && <span style={{ color: "var(--text-muted)", fontSize: 11 }}>—</span>}
-                        </div>
-                      </div>
-                    );
-                  })}
-
+                  <div className="trace-note">Events are arranged by observed sequence, not proportional time. Inferred causal links are explicitly marked.</div>
+                  <div className="trace-scroll">
+                    <div className="trace-matrix" style={{gridTemplateColumns: "138px repeat(" + timeline.events.length + ", minmax(154px, 1fr))"}}>
+                      <div className="trace-corner">SERVICE / EVENT</div>
+                      {timeline.events.map((ev:any,i:number)=><button type="button" key={i} className={"trace-step " + (i === scrubIndex ? "current" : "")} onClick={()=>setScrubIndex(i)}><span>STEP {i+1}</span><strong className="mono">{ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString("en-GB", {timeZone:"UTC",hour12:false}) : "—"} UTC</strong></button>)}
+                      {(["merchant_a","merchant_b","processor","reconciler"] as const).map(lane => <div className="trace-lane" key={lane}>
+                        <div className="trace-lane-label"><WorkspaceIcon id={lane === "processor" ? "ledger" : lane === "reconciler" ? "reconcile" : "infra"}/>{lane.replace("_"," ")}</div>
+                        {timeline.events.map((ev:any,i:number)=><div className={"trace-cell "+(i > scrubIndex ? "future" : "")} key={i}>{ev.lane === lane && <button type="button" className={"trace-event "+(i === scrubIndex ? "current" : "")} onClick={()=>setScrubIndex(i)}><strong>{ev.event_type}</strong>{badge(ev.status)}<small>{ev.timestamp_kind}{ev.inferred_causal_link ? " · INFERRED" : ""}</small></button>}</div>)}
+                      </div>)}
+                    </div>
+                  </div>
                   <div style={{ marginTop: 12 }}>
                     <div className="kpi-label" style={{ marginBottom: 4 }}>Span Payload at Scrub Cursor</div>
                     <pre style={{ margin: 0, fontSize: 11.5, background: "var(--bg-obsidian)", padding: 10, borderRadius: 6, overflowX: "auto" }}>
@@ -789,21 +716,21 @@ export default function App() {
               <div className="panel">
                 <div className="panel-header"><span className="panel-title">Operation Composer</span></div>
                 <div className="grid" style={{ gap: 8 }}>
-                  <select value={payForm.merchant} onChange={(e) => setPayForm({ ...payForm, merchant: e.target.value })}>
+                  <label className="field-label">Merchant node<select value={payForm.merchant} onChange={(e) => setPayForm({ ...payForm, merchant: e.target.value })}>
                     <option value="merchant_a">Merchant A (:8101)</option>
                     <option value="merchant_b">Merchant B (:8102)</option>
-                  </select>
-                  <select value={payForm.op_type} onChange={(e) => setPayForm({ ...payForm, op_type: e.target.value })}>
+                  </select></label>
+                  <label className="field-label">Operation type<select value={payForm.op_type} onChange={(e) => setPayForm({ ...payForm, op_type: e.target.value })}>
                     <option value="PAYMENT">PAYMENT</option>
                     <option value="REVERSAL">REVERSAL</option>
-                  </select>
+                  </select></label>
                   {payForm.op_type === "REVERSAL" && (
-                    <input value={payForm.original_op_id} onChange={(e) => setPayForm({ ...payForm, original_op_id: e.target.value })} placeholder="original_op_id (confirmed payment)" />
+                    <label className="field-label">Original canonical operation ID<input value={payForm.original_op_id} onChange={(e) => setPayForm({ ...payForm, original_op_id: e.target.value })} placeholder="original_op_id (confirmed payment)" /></label>
                   )}
-                  <input value={payForm.payer_id} onChange={(e) => setPayForm({ ...payForm, payer_id: e.target.value })} placeholder="payer_id" />
-                  <input value={payForm.payee_id} onChange={(e) => setPayForm({ ...payForm, payee_id: e.target.value })} placeholder="payee_id" />
-                  <input type="number" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: Number(e.target.value) })} placeholder="amount (minor)" />
-                  <input value={payForm.idempotency_key} onChange={(e) => setPayForm({ ...payForm, idempotency_key: e.target.value })} placeholder="idempotency_key" />
+                  <label className="field-label">Payer account<input value={payForm.payer_id} onChange={(e) => setPayForm({ ...payForm, payer_id: e.target.value })} placeholder="payer_id" /></label>
+                  <label className="field-label">Payee account<input value={payForm.payee_id} onChange={(e) => setPayForm({ ...payForm, payee_id: e.target.value })} placeholder="payee_id" /></label>
+                  <label className="field-label">Amount (FNR minor)<input type="number" value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: Number(e.target.value) })} placeholder="amount (minor)" /></label>
+                  <label className="field-label">Idempotency key<input value={payForm.idempotency_key} onChange={(e) => setPayForm({ ...payForm, idempotency_key: e.target.value })} placeholder="idempotency_key" /></label>
                   <button
                     className="btn"
                     onClick={() =>
@@ -920,22 +847,9 @@ export default function App() {
                 {benchData?.status === "VERIFIED" ? (
                   <div className="grid" style={{ gap: 14 }}>
                     <div className="grid grid-2">
-                      <div className="panel" style={{ background: "var(--bg-obsidian)" }}>
-                        <div className="kpi-label" style={{ marginBottom: 8 }}>Duplicate Financial Effects (150 Ops)</div>
-                        <div style={{ fontSize: 11.5, marginBottom: 4 }}>Naive Baseline ({benchData.data.aggregates.naive_baseline.total_duplicate_effects})</div>
-                        <div className="bar-track" style={{ marginBottom: 8 }}><div className="bar-fill" style={{ width: "100%", background: "var(--crimson)" }} /></div>
-                        <div style={{ fontSize: 11.5, marginBottom: 4 }}>LEDGERLOCK ({benchData.data.aggregates.ledgerlock.total_duplicate_effects})</div>
-                        <div className="bar-track"><div className="bar-fill" style={{ width: "2%", background: "var(--sage)" }} /></div>
-                      </div>
-                      <div className="panel" style={{ background: "var(--bg-obsidian)" }}>
-                        <div className="kpi-label" style={{ marginBottom: 8 }}>Lost Durably Accepted Requests (150 Ops)</div>
-                        <div style={{ fontSize: 11.5, marginBottom: 4 }}>Naive Baseline ({benchData.data.aggregates.naive_baseline.total_lost_accepted})</div>
-                        <div className="bar-track" style={{ marginBottom: 8 }}><div className="bar-fill" style={{ width: "100%", background: "var(--crimson)" }} /></div>
-                        <div style={{ fontSize: 11.5, marginBottom: 4 }}>LEDGERLOCK ({benchData.data.aggregates.ledgerlock.total_lost_accepted})</div>
-                        <div className="bar-track"><div className="bar-fill" style={{ width: "2%", background: "var(--sage)" }} /></div>
-                      </div>
+                      <Comparison title="Duplicate financial effects" baseline={benchData.data.aggregates.naive_baseline.total_duplicate_effects} resilient={benchData.data.aggregates.ledgerlock.total_duplicate_effects}/>
+                      <Comparison title="Lost durably accepted requests" baseline={benchData.data.aggregates.naive_baseline.total_lost_accepted} resilient={benchData.data.aggregates.ledgerlock.total_lost_accepted}/>
                     </div>
-
                     <div className="table-wrap">
                       <table>
                         <thead><tr><th>Metric</th><th>Naive Baseline (2-hop)</th><th>LEDGERLOCK</th></tr></thead>
