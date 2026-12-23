@@ -20,12 +20,12 @@ A payment can be delivered or attempted more than once, but its financial effect
 See [docs/architecture.mmd](docs/architecture.mmd), [docs/sequence_lost_ack.mmd](docs/sequence_lost_ack.mmd), and [docs/OPERATOR_MANUAL.md](docs/OPERATOR_MANUAL.md).
 
 ## UI Screenshots (Captured from Live Browser Verification)
-- Command Center (`1440x900`): [evidence/screenshots/after_mercury_command_1440.png](evidence/screenshots/after_mercury_command_1440.png)
-- Payment Explorer (`1440x900`): [evidence/screenshots/after_mercury_explorer_1440.png](evidence/screenshots/after_mercury_explorer_1440.png)
-- Temporal Debugger (`1440x900`): [evidence/screenshots/after_mercury_temporal_1440.png](evidence/screenshots/after_mercury_temporal_1440.png)
-- Reconciliation Workspace (`1440x900`): [evidence/screenshots/after_mercury_reconcile_1440.png](evidence/screenshots/after_mercury_reconcile_1440.png)
-- Integrity Center (`1440x900`): [evidence/screenshots/after_mercury_integrity_1440.png](evidence/screenshots/after_mercury_integrity_1440.png)
-- Desktop (`1920x1080`) & Mobile (`390x844`): [evidence/screenshots/after_mercury_command_1920.png](evidence/screenshots/after_mercury_command_1920.png), [evidence/screenshots/after_mercury_command_390.png](evidence/screenshots/after_mercury_command_390.png)
+- Overview (`1440x900`): [evidence/screenshots/mt_overview_1440.png](evidence/screenshots/mt_overview_1440.png)
+- Payments & Split-Pane Inspector (`1440x900`): [evidence/screenshots/mt_payments_1440.png](evidence/screenshots/mt_payments_1440.png)
+- Side-by-Side Recovery Workspace (`1440x900`): [evidence/screenshots/mt_recovery_1440.png](evidence/screenshots/mt_recovery_1440.png)
+- Transaction Timeline Flight Recorder (`1440x900`): [evidence/screenshots/mt_timeline_1440.png](evidence/screenshots/mt_timeline_1440.png)
+- Live Network Topology (`1440x900`): [evidence/screenshots/mt_network_1440.png](evidence/screenshots/mt_network_1440.png)
+- Desktop (`1920x1080`) & Mobile (`390x844`): [evidence/screenshots/mt_overview_1920.png](evidence/screenshots/mt_overview_1920.png), [evidence/screenshots/mt_overview_390.png](evidence/screenshots/mt_overview_390.png)
 
 ## Quickstart
 

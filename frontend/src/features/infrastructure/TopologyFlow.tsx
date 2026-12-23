@@ -11,6 +11,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Database, GitCompareArrows, Server, ShieldCheck } from "lucide-react";
+import type { OverviewData, TopologyData } from "../../types/ledger";
 
 interface ServiceNodeData {
   [key: string]: unknown;
@@ -32,35 +33,38 @@ function ServiceNode({ data, selected }: NodeProps<Node<ServiceNodeData>>) {
       : data.kind === "reconciler"
         ? GitCompareArrows
         : Server;
-  const statusColor = !data.online
+  const dotColor = !data.online
     ? "var(--crimson)"
     : data.partitioned
-      ? "var(--amber)"
+      ? "var(--amber-dot)"
       : "var(--sage)";
 
   return (
-    <div className={`rf-node ${selected ? "rf-node-selected" : ""}`}>
+    <div className={`rf-node ${selected ? "selected" : ""}`}>
       <Handle type="target" position={Position.Left} className="rf-handle" />
-      <div className="rf-node-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <Icon size={13} strokeWidth={1.7} style={{ color: "var(--indigo)" }} />
-          <span style={{ fontWeight: 600, fontSize: 12, color: "var(--text-primary)" }}>{data.label}</span>
-        </div>
-        <span
-          style={{
-            width: 7,
-            height: 7,
-            borderRadius: "50%",
-            background: statusColor,
-            display: "inline-block",
-          }}
-        />
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 12, color: "var(--text-primary)" }}>
+          <Icon size={13} strokeWidth={1.7} style={{ color: "var(--accent-primary)" }} />
+          {data.label}
+        </span>
+        <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotColor }} />
       </div>
-      <div className="rf-node-meta mono">
+      <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-secondary)" }}>
         <span>:{data.port}</span>
         <span>{data.pid ? `PID ${data.pid}` : "Gateway"}</span>
       </div>
-      <div className="rf-node-foot mono">
+      <div
+        className="mono"
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          fontSize: 10,
+          color: "var(--text-muted)",
+          marginTop: 5,
+          paddingTop: 5,
+          borderTop: "1px solid var(--border-subtle)",
+        }}
+      >
         <span>{data.dbName}</span>
         {typeof data.pendingOutbox === "number" && (
           <span style={{ color: data.pendingOutbox > 0 ? "var(--amber)" : "var(--text-muted)" }}>
@@ -79,8 +83,8 @@ export function TopologyFlow({
   overview,
   topology,
 }: {
-  overview: any;
-  topology: any;
+  overview: OverviewData | null;
+  topology: TopologyData | null;
 }) {
   const [selectedNodeId, setSelectedNodeId] = useState<string>("processor");
   const rfRef = useRef<ReactFlowInstance<Node<ServiceNodeData>, Edge> | null>(null);
@@ -96,8 +100,8 @@ export function TopologyFlow({
     return () => ro.disconnect();
   }, []);
 
-  const linkA = topology?.links?.find((l: any) => l.source === "merchant_a");
-  const linkB = topology?.links?.find((l: any) => l.source === "merchant_b");
+  const linkA = topology?.links?.find((l) => l.source === "merchant_a");
+  const linkB = topology?.links?.find((l) => l.source === "merchant_b");
   const maOnline = Boolean(overview?.nodes?.merchant_a?.online);
   const mbOnline = Boolean(overview?.nodes?.merchant_b?.online);
   const pOnline = Boolean(overview?.nodes?.processor?.online);
@@ -178,11 +182,11 @@ export function TopologyFlow({
         animated: maOnline && pOnline && !aPart,
         label: aPart ? "PARTITION" : "Outbox",
         style: {
-          stroke: !maOnline || !pOnline ? "#dc2626" : aPart ? "#d97706" : "#4f46e5",
-          strokeWidth: 1.7,
+          stroke: !maOnline || !pOnline ? "#c94a38" : aPart ? "#d97706" : "#2563eb",
+          strokeWidth: 1.6,
           strokeDasharray: aPart ? "4 4" : undefined,
         },
-        labelStyle: { fill: aPart ? "#b45309" : "#64748b", fontSize: 10, fontFamily: "JetBrains Mono" },
+        labelStyle: { fill: aPart ? "#b45309" : "#6b7280", fontSize: 10, fontFamily: "IBM Plex Mono" },
         labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
       },
       {
@@ -192,11 +196,11 @@ export function TopologyFlow({
         animated: mbOnline && pOnline && !bPart,
         label: bPart ? "PARTITION" : "Outbox",
         style: {
-          stroke: !mbOnline || !pOnline ? "#dc2626" : bPart ? "#d97706" : "#4f46e5",
-          strokeWidth: 1.7,
+          stroke: !mbOnline || !pOnline ? "#c94a38" : bPart ? "#d97706" : "#2563eb",
+          strokeWidth: 1.6,
           strokeDasharray: bPart ? "4 4" : undefined,
         },
-        labelStyle: { fill: bPart ? "#b45309" : "#64748b", fontSize: 10, fontFamily: "JetBrains Mono" },
+        labelStyle: { fill: bPart ? "#b45309" : "#6b7280", fontSize: 10, fontFamily: "IBM Plex Mono" },
         labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
       },
       {
@@ -205,20 +209,25 @@ export function TopologyFlow({
         target: "reconciler",
         animated: pOnline,
         label: "Oracle",
-        style: { stroke: pOnline ? "#059669" : "#dc2626", strokeWidth: 1.6 },
-        labelStyle: { fill: "#64748b", fontSize: 10, fontFamily: "JetBrains Mono" },
+        style: { stroke: pOnline ? "#047857" : "#c94a38", strokeWidth: 1.5 },
+        labelStyle: { fill: "#6b7280", fontSize: 10, fontFamily: "IBM Plex Mono" },
         labelBgStyle: { fill: "#ffffff", fillOpacity: 0.95 },
       },
     ];
   }, [linkA, linkB, maOnline, mbOnline, pOnline]);
 
-  const activeNodeInfo = topology?.nodes?.find((n: any) => n.id === selectedNodeId);
+  const activeNodeInfo = topology?.nodes?.find((n) => n.id === selectedNodeId);
 
   return (
     <div>
       <div
         ref={wrapRef}
-        style={{ height: 240, background: "var(--bg-canvas)", borderRadius: 10, border: "1px solid var(--border)" }}
+        style={{
+          height: 250,
+          background: "var(--canvas-bg)",
+          borderRadius: "var(--radius-sm)",
+          border: "1px solid var(--border-default)",
+        }}
       >
         <ReactFlow
           nodes={nodes}
@@ -237,7 +246,7 @@ export function TopologyFlow({
           zoomOnScroll={false}
           panOnDrag={false}
         >
-          <Background color="#e2e8f0" gap={20} size={1} />
+          <Background color="#e5e7eb" gap={20} size={1} />
         </ReactFlow>
       </div>
       {activeNodeInfo && (
@@ -246,10 +255,10 @@ export function TopologyFlow({
           style={{
             marginTop: 10,
             padding: "8px 12px",
-            background: "var(--bg-canvas)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            fontSize: 11,
+            background: "var(--surface-tint)",
+            border: "1px solid var(--border-default)",
+            borderRadius: "var(--radius-sm)",
+            fontSize: 11.5,
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -262,12 +271,7 @@ export function TopologyFlow({
             <ShieldCheck size={12} style={{ verticalAlign: "-2px", marginRight: 5, color: "var(--sage)" }} />
             <strong style={{ color: "var(--text-primary)" }}>{activeNodeInfo.label}</strong> · {activeNodeInfo.url}
           </span>
-          <span
-            title={activeNodeInfo.health?.db_path ?? ""}
-            style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-          >
-            Store: {activeNodeInfo.health?.db_path ?? "—"}
-          </span>
+          <span>Store: {activeNodeInfo.health?.db_path ?? "—"}</span>
         </div>
       )}
     </div>

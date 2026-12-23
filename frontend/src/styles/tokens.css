@@ -1,0 +1,55 @@
+:root {
+  /* Modern Treasury-inspired Neutral Palette & Restraint */
+  --sidebar-bg: #1e1f1e;
+  --sidebar-hover: #262928;
+  --sidebar-active: #2d3a3a;
+  --sidebar-border: #2c2e2d;
+  --sidebar-text: #9ca3af;
+  --sidebar-text-active: #ffffff;
+  --sandbox-accent: #d96236;
+  --sandbox-soft: rgba(217, 98, 54, 0.14);
+
+  --canvas-bg: #f7f7f8;
+  --surface-bg: #ffffff;
+  --surface-tint: #f7f8f9;
+  --row-selected: #f3f2ed;
+
+  --border-subtle: #eceef0;
+  --border-default: #e5e7eb;
+  --border-strong: #d1d5db;
+
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  --text-faint: #9ca3af;
+
+  /* Purposeful Financial & Operational Accents */
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-soft: #eff6ff;
+
+  --sage: #047857;
+  --sage-muted: #798e7b;
+  --sage-soft: #ecfdf5;
+
+  --amber: #b45309;
+  --amber-dot: #f59e0b;
+  --amber-soft: #fffbeb;
+
+  --crimson: #c94a38;
+  --crimson-soft: #fdf2f2;
+  --crimson-border: #f5c2c7;
+
+  --teal: #0a6c74;
+
+  /* Terminal / Evidence Code Surface */
+  --terminal-bg: #111827;
+  --terminal-text: #e5e7eb;
+
+  /* Minimal Rounding & Zero Heavy Shadows */
+  --radius-sm: 3px;
+  --radius-md: 4px;
+
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}

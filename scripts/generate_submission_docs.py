@@ -57,7 +57,7 @@ def build_pptx() -> Path:
             [
                 "INVENTRA 2026 | Problem Statement PS-02 | Fictional Currency: FNR Minor Units",
                 "Thesis: A payment may be delivered >1 time, but its financial effect occurs AT MOST ONCE.",
-                "8-Workspace Operations Console: Command Center, Explorer, Temporal Debugger, Ledger, Reconcile, Infra, Integrity, Analytics.",
+                "15 Purpose-Built Views across 5 Groups: Operations, Reconciliation, Investigation, Infrastructure, Analytics.",
                 "Evidence: 24/24 tests passed x 5 consecutive runs (120/120), 9/9 demo phases PASSED (73.342s).",
             ],
         ),
