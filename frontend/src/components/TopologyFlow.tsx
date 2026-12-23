@@ -90,7 +90,7 @@ export function TopologyFlow({
     const el = wrapRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      rfRef.current?.fitView({ padding: 0.24 });
+      rfRef.current?.fitView({ padding: 0.28 });
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -139,7 +139,7 @@ export function TopologyFlow({
       {
         id: "processor",
         type: "service",
-        position: { x: 275, y: 73 },
+        position: { x: 255, y: 73 },
         data: {
           id: "processor",
           label: "Processor Ledger",
@@ -153,7 +153,7 @@ export function TopologyFlow({
       {
         id: "reconciler",
         type: "service",
-        position: { x: 535, y: 73 },
+        position: { x: 500, y: 73 },
         data: {
           id: "reconciler",
           label: "HTTP Reconciler",
@@ -226,11 +226,11 @@ export function TopologyFlow({
           nodeTypes={nodeTypes}
           onInit={(inst) => {
             rfRef.current = inst;
-            inst.fitView({ padding: 0.24 });
+            inst.fitView({ padding: 0.28 });
           }}
           onNodeClick={(_, node) => setSelectedNodeId(node.id)}
           fitView
-          fitViewOptions={{ padding: 0.24 }}
+          fitViewOptions={{ padding: 0.28 }}
           minZoom={0.3}
           proOptions={{ hideAttribution: true }}
           nodesDraggable={false}
