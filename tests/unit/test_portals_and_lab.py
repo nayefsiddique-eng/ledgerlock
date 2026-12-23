@@ -54,8 +54,22 @@ def test_case_notes_and_passport_verify_endpoint(tmp_path: Path):
     gw = create_gateway_app(db_path=gw_db, enable_worker=False)
     client = TestClient(gw)
 
-    # Unauthenticated note update rejected
+    # Unauthenticated and wrong-realm note update rejected
     assert client.post("/api/reconcile/cases/case_TEST_1/note", json={"note": "hi"}).status_code == 401
+    assert client.post("/api/reconcile/cases/case_TEST_1/note", json={"note": "hi"}, headers={"X-Operator-Token": "wrong-token-123"}).status_code == 403
+    _, svc_tok = ensure_local_tokens_in_env()
+    assert client.post("/api/reconcile/cases/case_TEST_1/note", json={"note": "hi"}, headers={"X-Operator-Token": svc_tok}).status_code == 403
+
+    # Concurrency lab & passport verify endpoints enforce X-Operator-Token
+    for bad_hdr in ({}, {"X-Operator-Token": "short"}, {"X-Operator-Token": svc_tok}):
+        assert client.post("/api/lab/concurrency", json={"payer_id": "acc_bob", "request_count": 2}, headers=bad_hdr).status_code in (401, 403)
+        assert client.post("/api/passports/verify", json={}, headers=bad_hdr).status_code in (401, 403)
+
+    # Merchant portal never presents unverified local acceptance as authoritative when processor is unreachable
+    mp = client.get("/api/merchants/merchant_a/portal")
+    assert mp.status_code == 200
+    assert mp.json()["authoritative_available"] is False
+    assert mp.json()["processor_decisions"] is None
 
     # Authenticated note & acknowledgement preserves REVIEW_REQUIRED without altering ledger
     r = client.post(

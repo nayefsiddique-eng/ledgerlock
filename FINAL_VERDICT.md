@@ -25,12 +25,12 @@
 |---|---|---|---|
 | 1 | Concurrency stress tests pass (200 reqs @ concurrency 20 × 5) | **PASS** | `tests/integration/test_concurrency_stress.py` (0 500s, 0 duplicates, oracle pass) |
 | 2 | Authentication & callback-forgery adversarial tests pass | **PASS** | `tests/unit/test_auth_and_terminal.py` |
-| 3 | Terminal-state recovery & dead-letter tests pass | **PASS** | `tests/unit/test_auth_and_terminal.py`, `scripts/demo.py` (9/9 phases, 73.342s) |
+| 3 | Terminal-state recovery & dead-letter tests pass | **PASS** | `tests/unit/test_auth_and_terminal.py`, `tests/unit/test_portals_and_lab.py`, `scripts/demo.py` (9/9 phases, 45.108s) |
 | 4 | Audit completeness tests pass (truncation, middle delete, modify, reorder) | **PASS** | `tests/unit/test_oracle_and_audit.py` |
-| 5 | Five consecutive full regression runs pass | **PASS** | `evidence/regression_5x_final.log` & `evidence/pytest_final_run_1..5.xml` (24/24 × 5) |
-| 6 | Fair 5-seed benchmark evidence generated | **PASS** | `evidence/benchmark_summary.json` (250 logical ops/engine, identical keys) |
-| 7 | Frontend builds and authenticated workflows verified in real browser | **PASS** | `npm run build` + `http://127.0.0.1:5188/` (0 console errors, 0 HTTP >= 400s) |
-| 8 | Clean source archive generated & Docker Compose check | **PARTIAL** | Clean ZIP generated (`submission/ledgerlock_clean_source.zip`); Docker Compose **UNVERIFIED** (Docker CLI unavailable on host) |
-| 9 | Documentation matches measured evidence & official PS-02 check | **CONDITIONAL** | Docs synchronized; Official PS-02 PDF **BLOCKED** (not supplied on host) |
+| 5 | Complete regression suite (`26/26`) & 5× stability runs pass | **PASS** | `evidence/pytest_results_final.xml` (26/26) & `evidence/regression_5x_final.log` (24/24 × 5) |
+| 6 | Fair 5-seed benchmark evidence generated | **PASS** | `evidence/benchmark_summary.json` (250 ops/engine, identical keys: 19.402ms p50, 31.55 ops/s) |
+| 7 | Frontend builds and 3-mode workflows verified in real browser | **PASS** | `npm run build` + `http://127.0.0.1:5188/` (Customer, Merchant, Operations; 0 console/HTTP errors) |
+| 8 | Clean source archive verified & Docker Compose check | **PARTIAL** | Clean ZIP verified (`submission/ledgerlock_clean_source.zip`); Docker Compose **UNVERIFIED** (Docker CLI unavailable) |
+| 9 | Documentation matches measured evidence & official PS-02 brief | **PASS** | Docs synchronized; Official `INVENTRA_2026_Problem_Statements.pdf` mapped in `docs/REQUIREMENTS.md` |
 
-**Overall Verdict:** **TECHNICAL GO (LOCAL MULTI-PROCESS)** / **SUBMISSION CONDITIONAL** (Docker Compose `UNVERIFIED` without Docker daemon; Official PS-02 PDF `BLOCKED`).
+**Overall Verdict:** **TECHNICAL & SUBMISSION GO (Local Multi-Process)** — Docker Compose remains `UNVERIFIED` due to missing Docker CLI on host. Ready for your final review before merging into `build/inventra-ps02` / `main`.

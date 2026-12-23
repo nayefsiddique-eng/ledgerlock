@@ -36,7 +36,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 cd frontend; npm install; npm run build; cd ..
 
-# Run all 24 unit, multi-process integration (including 5x200 concurrency stress), and E2E tests
+# Run all 26 unit, multi-process integration (including 5x200 concurrency stress), and E2E tests
 .\.venv\Scripts\python.exe -m pytest tests -v
 
 # Run one-command 9-phase deterministic judge demo (starts/stops 4-process cluster)
@@ -72,10 +72,10 @@ python3 -m venv .venv
 | Unresolved Pending / Intentional Review Cases | 18 / 0 | **0 / 5** |
 | Partition Accepted / Auth During / Recovered After | 18 / 0 / 0 | **18 / 0 / 18** |
 | Balance Discrepancy Accounts | 24 (23,120 FNR error) | **0 (0 FNR error)** |
-| Avg Recovery Time (sec) | 0.0 | **0.3596** |
-| Avg Acceptance Latency p50 / p95 (ms) | 17.978 / 52.318 | **18.700 / 29.659** |
-| Avg Terminal Settlement Latency p50 / p95 (ms) | 18.505 / 54.988 | **19.128 / 942.651** |
-| Avg Settlement Throughput (completed ops/sec) | 41.18 | 32.93 |
+| Avg Recovery Time (sec) | 0.0 | **0.358** |
+| Avg Acceptance Latency p50 / p95 (ms) | 14.044 / 34.206 | **19.130 / 40.064** |
+| Avg Terminal Settlement Latency p50 / p95 (ms) | 14.145 / 34.489 | **19.402 / 1012.660** |
+| Avg Settlement Throughput (completed ops/sec) | 50.05 | 31.55 |
 
 Raw artifacts: [evidence/benchmark_summary.json](evidence/benchmark_summary.json), [evidence/benchmark_summary.csv](evidence/benchmark_summary.csv), [evidence/benchmark_operations.csv](evidence/benchmark_operations.csv), [evidence/benchmark_comparison.svg](evidence/benchmark_comparison.svg).
 
@@ -83,4 +83,4 @@ Raw artifacts: [evidence/benchmark_summary.json](evidence/benchmark_summary.json
 - Payment Passport verification (`scripts/verify_passport.py`) proves **internal consistency** of the exported bundle, not external third-party cryptographic notarization.
 - Single-processor SQLite WAL writer bottleneck; no cross-region replication or Byzantine fault tolerance.
 - Docker Compose (`compose.yaml`) was not executed locally (Docker unavailable on test host).
-- Official organizer PS-02 PDF was not supplied locally (`docs/REQUIREMENTS.md` marks official verification `BLOCKED`).
+- Official INVENTRA 2026 PS-02 compliance is mapped in [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) against `INVENTRA_2026_Problem_Statements.pdf` (Pages 4 & 8).

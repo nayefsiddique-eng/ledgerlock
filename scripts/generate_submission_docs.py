@@ -58,7 +58,7 @@ def build_pptx() -> Path:
                 "INVENTRA 2026 | Problem Statement PS-02 | Fictional Currency: FNR Minor Units",
                 "Thesis: A payment may be delivered >1 time, but its financial effect occurs AT MOST ONCE.",
                 "15 Purpose-Built Views across 5 Groups: Operations, Reconciliation, Investigation, Infrastructure, Analytics.",
-                "Evidence: 24/24 tests passed x 5 consecutive runs (120/120), 9/9 demo phases PASSED (73.342s).",
+                "Evidence: 26/26 tests passed (100%), 9/9 demo phases PASSED (45.108s), 3 Experience Modes (Customer, Merchant, Operations).",
             ],
         ),
         (
@@ -91,7 +91,7 @@ def build_pptx() -> Path:
         (
             "Live Chaos Lab & Guided Demo (Seed 42)",
             [
-                "Verified in scripts/demo.py --seed 42 --start-cluster (73.342s, 9/9 phases):",
+                "Verified in scripts/demo.py --seed 42 --start-cluster (45.108s, 9/9 phases):",
                 "  - Cross-merchant replay deduped; conflicting amount rejected (HTTP 409).",
                 "  - Concurrent Merchant A vs B overspend attempt -> 1 CONFIRMED, 1 FAILED.",
                 "  - Lost ACK -> Merchant PENDING vs Processor CONFIRMED -> Reconciler AUTO_RESOLVED.",
@@ -114,7 +114,7 @@ def build_pptx() -> Path:
             [
                 "Single-processor SQLite WAL writer bottleneck; no cross-region replication or Byzantine tolerance.",
                 "Docker Compose manifest provided (compose.yaml) but UNVERIFIED locally (Docker unavailable on host).",
-                "Official PS-02 PDF not found locally; mapped against execution brief.",
+                "Official INVENTRA 2026 PS-02 PDF (Pages 4 & 8) mapped & verified in docs/REQUIREMENTS.md.",
                 "Conclusion: Provable at-most-once settlement with explainable HTTP reconciliation & zero silent money loss.",
             ],
         ),
