@@ -53,12 +53,12 @@ def build_pptx() -> Path:
 
     slides_spec = [
         (
-            "LEDGERLOCK — Fault-Tolerant Distributed Payment Reconciliation",
+            "LEDGERLOCK — Distributed Payment Reconciliation & Operations Platform",
             [
                 "INVENTRA 2026 | Problem Statement PS-02 | Fictional Currency: FNR Minor Units",
                 "Thesis: A payment may be delivered >1 time, but its financial effect occurs AT MOST ONCE.",
-                "Separates durable local acceptance (Merchant Outbox) from authoritative settlement (Processor).",
-                "Evidence: 11/11 unit tests, 2/2 multi-process integration tests, 8/8 demo phases PASSED.",
+                "8-Workspace Operations Console: Command Center, Explorer, Temporal Debugger, Ledger, Reconcile, Infra, Integrity, Analytics.",
+                "Evidence: 19/19 tests (15 unit, 3 multi-process integration, 1 E2E), 9/9 demo phases PASSED.",
             ],
         ),
         (

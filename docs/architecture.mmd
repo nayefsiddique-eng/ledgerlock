@@ -1,5 +1,5 @@
 flowchart LR
-  UI["React + Vite Console<br/>(6 Views)"] -->|HTTP REST| GW["Gateway & Reconciler<br/>:8105 (gateway.db)"]
+  UI["LEDGERLOCK 8-Workspace Operations Console<br/>(Command Center, Explorer, Temporal Debugger, Ledger, Reconcile, Infra, Integrity, Analytics)"] -->|HTTP REST| GW["Gateway, Reconciler & Oracle<br/>:8105 (gateway.db)"]
   GW -->|HTTP| MA["Merchant A<br/>:8101 (merchant_a.db)"]
   GW -->|HTTP| MB["Merchant B<br/>:8102 (merchant_b.db)"]
   GW -->|HTTP| PROC["Authoritative Processor<br/>:8100 (processor.db)"]
@@ -7,3 +7,4 @@ flowchart LR
   MB -->|At-least-once HTTP + Outbox| PROC
   PROC -.->|Authoritative Decision| MA
   PROC -.->|Authoritative Decision| MB
+  GW -->|Export| PP["Verifiable Payment Passport<br/>(scripts/verify_passport.py)"]

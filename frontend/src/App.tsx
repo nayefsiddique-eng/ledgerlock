@@ -309,12 +309,24 @@ export default function App() {
                   </div>
                 </div>
                 <div className="panel">
-                  <div className="kpi-label">Actual Lost Financial Value</div>
-                  <div className="kpi-value num" style={{ color: (blast?.actual_lost_value_minor ?? 0) > 0 ? "var(--crimson)" : "var(--sage)" }}>
-                    {blast?.actual_lost_value_minor ?? 0} FNR
+                  <div className="kpi-label">Balance Discrepancy (Oracle)</div>
+                  <div
+                    className="kpi-value num"
+                    style={{
+                      color:
+                        blast?.balance_discrepancy_minor === null || blast?.balance_discrepancy_minor === undefined
+                          ? "var(--amber)"
+                          : blast.balance_discrepancy_minor > 0
+                            ? "var(--crimson)"
+                            : "var(--sage)",
+                    }}
+                  >
+                    {blast?.balance_discrepancy_minor === null || blast?.balance_discrepancy_minor === undefined
+                      ? "UNKNOWN / UNAVAILABLE"
+                      : `${blast.balance_discrepancy_minor} FNR`}
                   </div>
                   <div className="kpi-sub">
-                    Verified by independent ledger oracle
+                    Status: {blast?.discrepancy_status || "UNAVAILABLE"} · Independent ledger check
                   </div>
                 </div>
                 <div className="panel">

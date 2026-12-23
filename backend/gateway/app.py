@@ -289,11 +289,11 @@ def create_gateway_app(
             raise HTTPException(status_code=400, detail=f"Unknown merchant '{req.merchant}'")
         m_url = merch_urls[req.merchant]
         payload = req.model_dump(exclude={"merchant"})
-        async with httpx.AsyncClient(timeout=cfg.http_timeout_sec) as client:
-            r = await client.post(f"{m_url}/payments", json=payload)
-            if r.status_code >= 400:
-                raise HTTPException(status_code=r.status_code, detail=r.json().get("detail", r.text))
-            return {"http_status": r.status_code, "merchant": req.merchant, "projection": r.json()}
+        client = get_client()
+        r = await client.post(f"{m_url}/payments", json=payload)
+        if r.status_code >= 400:
+            raise HTTPException(status_code=r.status_code, detail=r.json().get("detail", r.text))
+        return {"http_status": r.status_code, "merchant": req.merchant, "projection": r.json()}
 
     @app.post("/api/reconcile")
     async def trigger_reconcile() -> dict[str, Any]:
@@ -565,9 +565,10 @@ def create_gateway_app(
                     "pending_value_minor": sum(int(r["amount"]) for r in pend),
                 })
 
-        actual_lost = 0
-        oracle_passed = False
-        if acc_ok and dec_ok and je_ok:
+        discrepancy_minor: Optional[int] = None
+        discrepancy_status = "UNAVAILABLE"
+        oracle_passed: Optional[bool] = None
+        if acc_ok and dec_ok and je_ok and ra_ok and rb_ok:
             accounts = acc_data.get("accounts", [])
             seed_map = {a["account_id"]: int(a["seed_balance"]) for a in accounts} or dict(DEFAULT_SEED_ACCOUNTS)
             stored_map = {a["account_id"]: int(a["balance"]) for a in accounts}
@@ -579,8 +580,8 @@ def create_gateway_app(
                 merchant_projections={"merchant_a": reqs_a, "merchant_b": reqs_b},
             )
             oracle_passed = rep.passed
-            if not rep.passed:
-                actual_lost = sum(abs(stored_map.get(k, 0) - rep.expected_balances.get(k, 0)) for k in seed_map)
+            discrepancy_minor = sum(abs(stored_map.get(k, 0) - rep.expected_balances.get(k, 0)) for k in seed_map)
+            discrepancy_status = "VERIFIED_ZERO" if (rep.passed and discrepancy_minor == 0) else "DISCREPANCY_DETECTED"
 
         cases = get_store().get_cases()
         review_cases = [c for c in cases if c["status"] == "REVIEW_REQUIRED"]
@@ -588,8 +589,9 @@ def create_gateway_app(
             "timestamp": utc_now_iso(),
             "currency": SYNTHETIC_CURRENCY,
             "queued_pending_value_minor": queued_pending_val,
-            "queued_pending_note": "Pending value represents uncertain/in-flight requests, NOT financial loss.",
-            "actual_lost_value_minor": actual_lost,
+            "queued_pending_note": "Pending value represents uncertain/in-flight requests, NOT balance discrepancy or loss.",
+            "balance_discrepancy_minor": discrepancy_minor,
+            "discrepancy_status": discrepancy_status,
             "oracle_passed": oracle_passed,
             "pending_count_by_node": {"merchant_a": len(pending_a), "merchant_b": len(pending_b)},
             "review_required_count": len(review_cases),
@@ -778,6 +780,40 @@ def create_gateway_app(
     async def reconcile_csv(req: CsvReconcileRequest) -> dict[str, Any]:
         import csv
         import io
+        from backend.common.protocol import ProtocolValidationError, TxStatus, validate_amount
+
+        text = req.csv_text.strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="CSV input is empty")
+
+        reader = csv.DictReader(io.StringIO(text))
+        required_cols = {"canonical_op_id", "payer_id", "payee_id", "amount", "status"}
+        if not reader.fieldnames or not required_cols.issubset(set(reader.fieldnames)):
+            missing = sorted(required_cols - set(reader.fieldnames or []))
+            raise HTTPException(status_code=400, detail=f"Missing required CSV columns: {missing}")
+
+        rows = list(reader)
+        if not rows:
+            raise HTTPException(status_code=400, detail="CSV contains header only and zero data rows")
+
+        parsed_rows: list[tuple[int, dict[str, Any]]] = []
+        for idx, row in enumerate(rows, start=2):
+            op_id = (row.get("canonical_op_id") or "").strip()
+            payer = (row.get("payer_id") or "").strip()
+            payee = (row.get("payee_id") or "").strip()
+            raw_amt = (row.get("amount") or "").strip()
+            raw_status = (row.get("status") or "").strip()
+            if not op_id or not payer or not payee:
+                raise HTTPException(status_code=400, detail=f"Row {idx}: missing canonical_op_id, payer_id, or payee_id")
+            try:
+                amt = validate_amount(int(raw_amt))
+            except (ValueError, ProtocolValidationError) as exc:
+                raise HTTPException(status_code=400, detail=f"Row {idx}: invalid amount '{raw_amt}' ({exc})") from exc
+            try:
+                TxStatus(raw_status)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"Row {idx}: invalid status '{raw_status}'") from exc
+            parsed_rows.append((idx, {"canonical_op_id": op_id, "payer_id": payer, "payee_id": payee, "amount": amt, "status": raw_status}))
 
         client = get_client()
         dec_ok, dec_data = await safe_get(client, f"{proc_url}/decisions")
@@ -785,36 +821,51 @@ def create_gateway_app(
             raise HTTPException(status_code=503, detail="Processor unavailable")
         decisions_by_op = {d["canonical_op_id"]: d for d in dec_data.get("decisions", [])}
 
-        reader = csv.DictReader(io.StringIO(req.csv_text.strip()))
+        seen_csv_ops: set[str] = set()
         results: list[dict[str, Any]] = []
-        for row in reader:
-            op_id = (row.get("canonical_op_id") or "").strip()
-            if not op_id:
+        for idx, row in parsed_rows:
+            op_id = row["canonical_op_id"]
+            if op_id in seen_csv_ops:
+                results.append({"row": idx, "canonical_op_id": op_id, "classification": "DUPLICATE_CSV_ROW"})
                 continue
+            seen_csv_ops.add(op_id)
+
             dec = decisions_by_op.get(op_id)
             if not dec:
-                results.append({"canonical_op_id": op_id, "classification": "MISSING_IN_PROCESSOR", "csv_row": row})
-            elif int(row.get("amount", 0)) != int(dec["amount"]):
+                results.append({"row": idx, "canonical_op_id": op_id, "classification": "MISSING_IN_PROCESSOR", "csv_row": row})
+            elif row["payer_id"] != dec["payer_id"] or row["payee_id"] != dec["payee_id"]:
+                results.append({"row": idx, "canonical_op_id": op_id, "classification": "PARTY_MISMATCH"})
+            elif row["amount"] != int(dec["amount"]):
                 results.append({
+                    "row": idx,
                     "canonical_op_id": op_id,
                     "classification": "AMOUNT_MISMATCH",
-                    "csv_amount": int(row.get("amount", 0)),
+                    "csv_amount": row["amount"],
                     "processor_amount": dec["amount"],
                 })
-            elif (row.get("status") or "").strip() != dec["status"]:
+            elif row["status"] != dec["status"]:
                 results.append({
+                    "row": idx,
                     "canonical_op_id": op_id,
                     "classification": "STATUS_MISMATCH",
-                    "csv_status": row.get("status"),
+                    "csv_status": row["status"],
                     "processor_status": dec["status"],
                 })
             else:
-                results.append({"canonical_op_id": op_id, "classification": "MATCHED", "status": dec["status"]})
+                results.append({"row": idx, "canonical_op_id": op_id, "classification": "MATCHED", "status": dec["status"]})
+
+        # Detect settled processor decisions missing from the external settlement CSV
+        missing_in_csv = [
+            op_id for op_id, d in decisions_by_op.items()
+            if d["status"] in ("CONFIRMED", "REVERSED") and op_id not in seen_csv_ops
+        ]
 
         return {
             "rows_checked": len(results),
             "matched": sum(1 for r in results if r["classification"] == "MATCHED"),
             "discrepancies": sum(1 for r in results if r["classification"] != "MATCHED"),
+            "missing_in_csv_count": len(missing_in_csv),
+            "missing_in_csv_ops": missing_in_csv,
             "results": results,
         }
 

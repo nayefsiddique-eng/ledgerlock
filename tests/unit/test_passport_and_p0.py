@@ -28,21 +28,40 @@ def test_payment_passport_build_verify_and_tamper_cli(tmp_path: Path):
             origin_merchant="merchant_a",
             origin_req_id="mreq_1",
         )
+        op_id = dec["canonical_op_id"]
         passport = build_payment_passport(
-            canonical_op_id=dec["canonical_op_id"],
+            canonical_op_id=op_id,
             decision=dec,
-            journal_entries=store.get_journal_entries(dec["canonical_op_id"]),
-            merchant_projections={"merchant_a": [{"payload_hash": dec["payload_hash"], "status": "CONFIRMED"}]},
+            journal_entries=store.get_journal_entries(op_id),
+            merchant_projections={
+                "merchant_a": [{"canonical_op_id": op_id, "payload_hash": dec["payload_hash"], "status": "CONFIRMED"}]
+            },
             audit_events=store.get_audit_chain(),
             reconciliation_cases=[],
         )
         res = verify_payment_passport(passport)
         assert res["valid"] is True, res["errors"]
+        assert res["verification_scope"] == "INTERNAL_CONSISTENCY_ONLY"
 
         p_file = tmp_path / "passport.json"
         p_file.write_text(json.dumps(passport), encoding="utf-8")
         cli_ok = subprocess.run([sys.executable, str(ROOT / "scripts" / "verify_passport.py"), str(p_file)])
         assert cli_ok.returncode == 0
+
+        # Missing mandatory field -> rejected
+        incomplete = copy.deepcopy(passport)
+        incomplete.pop("full_audit_chain")
+        assert verify_payment_passport(incomplete)["valid"] is False
+
+        # Missing origin merchant projection -> rejected
+        no_origin = copy.deepcopy(passport)
+        no_origin["merchant_projections"] = {"merchant_a": []}
+        assert verify_payment_passport(no_origin)["valid"] is False
+
+        # Mismatched canonical_op_id in journal -> rejected
+        bad_je = copy.deepcopy(passport)
+        bad_je["journal_entries"][0]["canonical_op_id"] = "op_wrong"
+        assert verify_payment_passport(bad_je)["valid"] is False
 
         # Tamper amount -> offline verifier must fail
         tampered = copy.deepcopy(passport)
@@ -57,13 +76,28 @@ def test_payment_passport_build_verify_and_tamper_cli(tmp_path: Path):
         store.close()
 
 
-def test_gateway_p0_p1_endpoints(tmp_path: Path, monkeypatch):
+def test_gateway_unavailable_blast_radius_and_csv_validation(tmp_path: Path):
     gw = create_gateway_app(db_path=str(tmp_path / "gw.db"), enable_worker=False)
     client = TestClient(gw)
-    # Test dry-run & blast-radius & postmortem handle unavailable services cleanly
+
+    # When processor/merchants are unavailable, blast radius must return UNAVAILABLE (not 0)
     br = client.get("/api/blast-radius")
     assert br.status_code == 200
-    assert br.json()["actual_lost_value_minor"] == 0
+    assert br.json()["discrepancy_status"] == "UNAVAILABLE"
+    assert br.json()["balance_discrepancy_minor"] is None
+
+    # CSV validation errors must return HTTP 400 (not 500)
+    r_empty = client.post("/api/reconcile/csv", json={"csv_text": ""})
+    assert r_empty.status_code == 400
+
+    r_cols = client.post("/api/reconcile/csv", json={"csv_text": "canonical_op_id,amount\nop_1,100\n"})
+    assert r_cols.status_code == 400
+
+    r_bad_amt = client.post(
+        "/api/reconcile/csv",
+        json={"csv_text": "canonical_op_id,payer_id,payee_id,amount,status\nop_1,acc_alice,acc_bob,not_int,CONFIRMED\n"},
+    )
+    assert r_bad_amt.status_code == 400
 
     pm = client.get("/api/incidents/postmortem")
     assert pm.status_code == 200
