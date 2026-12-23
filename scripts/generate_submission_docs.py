@@ -58,7 +58,7 @@ def build_pptx() -> Path:
                 "INVENTRA 2026 | Problem Statement PS-02 | Fictional Currency: FNR Minor Units",
                 "Thesis: A payment may be delivered >1 time, but its financial effect occurs AT MOST ONCE.",
                 "8-Workspace Operations Console: Command Center, Explorer, Temporal Debugger, Ledger, Reconcile, Infra, Integrity, Analytics.",
-                "Evidence: 19/19 tests (15 unit, 3 multi-process integration, 1 E2E), 9/9 demo phases PASSED.",
+                "Evidence: 24/24 tests passed x 5 consecutive runs (120/120), 9/9 demo phases PASSED (73.342s).",
             ],
         ),
         (
@@ -91,7 +91,7 @@ def build_pptx() -> Path:
         (
             "Live Chaos Lab & Guided Demo (Seed 42)",
             [
-                "Verified in scripts/demo.py --seed 42 --start-cluster (71.362s, 9/9 phases):",
+                "Verified in scripts/demo.py --seed 42 --start-cluster (73.342s, 9/9 phases):",
                 "  - Cross-merchant replay deduped; conflicting amount rejected (HTTP 409).",
                 "  - Concurrent Merchant A vs B overspend attempt -> 1 CONFIRMED, 1 FAILED.",
                 "  - Lost ACK -> Merchant PENDING vs Processor CONFIRMED -> Reconciler AUTO_RESOLVED.",
@@ -99,7 +99,7 @@ def build_pptx() -> Path:
             ],
         ),
         (
-            "Equivalent-Topology HTTP Benchmark (3 Seeds x 50 Ops = 150 Ops)",
+            "Equivalent-Topology HTTP Benchmark (5 Seeds x 50 Ops = 250 Ops)",
             [
                 f"Naive Baseline: {naive['total_duplicate_effects']} duplicate effects ({naive['total_duplicate_amount_minor']} FNR), "
                 f"{naive['total_lost_accepted']} lost requests, {naive['total_balance_abs_error_minor']} FNR balance error.",

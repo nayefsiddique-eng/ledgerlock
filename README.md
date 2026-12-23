@@ -20,13 +20,12 @@ A payment can be delivered or attempted more than once, but its financial effect
 See [docs/architecture.mmd](docs/architecture.mmd), [docs/sequence_lost_ack.mmd](docs/sequence_lost_ack.mmd), and [docs/OPERATOR_MANUAL.md](docs/OPERATOR_MANUAL.md).
 
 ## UI Screenshots (Captured from Live Browser Verification)
-- Command Center (`1440x900`): [evidence/screenshots/ui_command_center_1440.png](evidence/screenshots/ui_command_center_1440.png)
-- Command Center (Partitioned Blast Radius): [evidence/screenshots/ui_command_center_partition.png](evidence/screenshots/ui_command_center_partition.png)
-- Temporal Debugger: [evidence/screenshots/ui_temporal_debugger.png](evidence/screenshots/ui_temporal_debugger.png)
-- Reconciliation Workspace: [evidence/screenshots/ui_reconciliation.png](evidence/screenshots/ui_reconciliation.png)
-- Integrity Center: [evidence/screenshots/ui_integrity_center.png](evidence/screenshots/ui_integrity_center.png)
-- Analytics & Incidents: [evidence/screenshots/ui_analytics_incidents.png](evidence/screenshots/ui_analytics_incidents.png)
-- Desktop (`1920x1080`) & Mobile (`390x844`): [evidence/screenshots/ui_1920.png](evidence/screenshots/ui_1920.png), [evidence/screenshots/ui_mobile_390.png](evidence/screenshots/ui_mobile_390.png)
+- Command Center (`1440x900`): [evidence/screenshots/after_mercury_command_1440.png](evidence/screenshots/after_mercury_command_1440.png)
+- Payment Explorer (`1440x900`): [evidence/screenshots/after_mercury_explorer_1440.png](evidence/screenshots/after_mercury_explorer_1440.png)
+- Temporal Debugger (`1440x900`): [evidence/screenshots/after_mercury_temporal_1440.png](evidence/screenshots/after_mercury_temporal_1440.png)
+- Reconciliation Workspace (`1440x900`): [evidence/screenshots/after_mercury_reconcile_1440.png](evidence/screenshots/after_mercury_reconcile_1440.png)
+- Integrity Center (`1440x900`): [evidence/screenshots/after_mercury_integrity_1440.png](evidence/screenshots/after_mercury_integrity_1440.png)
+- Desktop (`1920x1080`) & Mobile (`390x844`): [evidence/screenshots/after_mercury_command_1920.png](evidence/screenshots/after_mercury_command_1920.png), [evidence/screenshots/after_mercury_command_390.png](evidence/screenshots/after_mercury_command_390.png)
 
 ## Quickstart
 
@@ -36,7 +35,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 cd frontend; npm install; npm run build; cd ..
 
-# Run all 19 unit, multi-process integration, and E2E tests
+# Run all 24 unit, multi-process integration (including 5x200 concurrency stress), and E2E tests
 .\.venv\Scripts\python.exe -m pytest tests -v
 
 # Run one-command 9-phase deterministic judge demo (starts/stops 4-process cluster)
@@ -63,19 +62,19 @@ python3 -m venv .venv
 (cd frontend && npm run dev)
 ```
 
-## Measured Equivalent-Topology HTTP Benchmark (3 Paired Seeds × 50 Logical Ops = 150 Ops/Engine)
+## Measured Equivalent-Topology HTTP Benchmark (5 Paired Seeds × 50 Logical Ops = 250 Ops/Engine)
 | Metric | Equivalent-Topology Naive Baseline | LEDGERLOCK |
 |---|---|---|
-| Completed Terminal Ops / Incomplete Ops | 137 / 13 | **150 / 0** |
-| Duplicate Financial Effects | 27 (8,788 FNR) | **0 (0 FNR)** |
-| Lost Durably Accepted Requests | 13 | **0** |
-| Unresolved Pending / Intentional Review Cases | 13 / 0 | **0 / 3** |
-| Partition Accepted / Auth During / Recovered After | 13 / 0 / 0 | **13 / 0 / 13** |
-| Balance Discrepancy Accounts | 15 (11,692 FNR error) | **0 (0 FNR error)** |
-| Avg Recovery Time (sec) | 0.0 | **1.2175** |
-| Avg Acceptance Latency p50 / p95 (ms) | 31.981 / 103.412 | **24.007 / 319.949** |
-| Avg Terminal Settlement Latency p50 / p95 (ms) | 32.892 / 104.828 | **25.37 / 3191.197** |
-| Avg Settlement Throughput (completed ops/sec) | 31.42 | 12.76 |
+| Completed Terminal Ops / Incomplete Ops | 232 / 18 | **250 / 0** |
+| Duplicate Financial Effects | 47 (14,839 FNR) | **0 (0 FNR)** |
+| Lost Durably Accepted Requests | 18 | **0** |
+| Unresolved Pending / Intentional Review Cases | 18 / 0 | **0 / 5** |
+| Partition Accepted / Auth During / Recovered After | 18 / 0 / 0 | **18 / 0 / 18** |
+| Balance Discrepancy Accounts | 24 (23,120 FNR error) | **0 (0 FNR error)** |
+| Avg Recovery Time (sec) | 0.0 | **0.3596** |
+| Avg Acceptance Latency p50 / p95 (ms) | 17.978 / 52.318 | **18.700 / 29.659** |
+| Avg Terminal Settlement Latency p50 / p95 (ms) | 18.505 / 54.988 | **19.128 / 942.651** |
+| Avg Settlement Throughput (completed ops/sec) | 41.18 | 32.93 |
 
 Raw artifacts: [evidence/benchmark_summary.json](evidence/benchmark_summary.json), [evidence/benchmark_summary.csv](evidence/benchmark_summary.csv), [evidence/benchmark_operations.csv](evidence/benchmark_operations.csv), [evidence/benchmark_comparison.svg](evidence/benchmark_comparison.svg).
 
