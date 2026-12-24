@@ -45,6 +45,7 @@ def build_pptx() -> Path:
     pptx_path = SUB_DIR / "LEDGERLOCK_Presentation.pptx"
     bench = json.loads((EVIDENCE_DIR / "benchmark_summary.json").read_text(encoding="utf-8"))
     naive = bench["aggregates"]["naive_baseline"]
+    mid = bench["aggregates"]["idempotent_no_outbox"]
     ll = bench["aggregates"]["ledgerlock"]
 
     prs = Presentation()
@@ -99,14 +100,15 @@ def build_pptx() -> Path:
             ],
         ),
         (
-            "Equivalent-Topology HTTP Benchmark (5 Seeds x 50 Ops = 250 Ops)",
+            "3-Engine Equivalent-Topology Benchmark (5 Seeds x 50 Ops = 250 Ops)",
             [
-                f"Naive Baseline: {naive['total_duplicate_effects']} duplicate effects ({naive['total_duplicate_amount_minor']} FNR), "
-                f"{naive['total_lost_accepted']} lost requests, {naive['total_balance_abs_error_minor']} FNR balance error.",
+                f"Naive Baseline: {naive['total_duplicate_effects']} duplicate effects ({naive['total_duplicate_amount_minor']} minor), "
+                f"{naive['total_lost_accepted']} lost requests, {naive['total_balance_abs_error_minor']} minor balance error ({naive['avg_throughput_ops_sec']} ops/s).",
+                f"Idempotent (No Outbox): {mid['total_duplicate_effects']} duplicate effects, BUT {mid['total_lost_accepted']} lost requests "
+                f"and {mid['total_balance_abs_error_minor']} minor error ({mid['partition_recovered_after']}/{mid['partition_accepted']} partition recovered, {mid['avg_throughput_ops_sec']} ops/s).",
                 f"LEDGERLOCK: {ll['total_duplicate_effects']} duplicate effects, {ll['total_lost_accepted']} lost requests, "
-                f"{ll['total_balance_abs_error_minor']} FNR error ({ll['partition_recovered_after']}/{ll['partition_accepted']} partition recovered).",
-                f"Pooled HTTP Latency: Acceptance p50 {ll['avg_acceptance_p50_ms']} ms | Settlement p50/p95 "
-                f"{ll['avg_p50_latency_ms']}/{ll['avg_p95_latency_ms']} ms ({ll['avg_throughput_ops_sec']} ops/s).",
+                f"{ll['total_balance_abs_error_minor']} minor error ({ll['partition_recovered_after']}/{ll['partition_accepted']} partition recovered).",
+                f"Trade-off: LEDGERLOCK settlement p95 {ll['avg_p95_latency_ms']} ms ({ll['avg_throughput_ops_sec']} ops/s) due to durable outbox & recovery.",
             ],
         ),
         (

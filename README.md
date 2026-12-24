@@ -64,18 +64,18 @@ python3 -m venv .venv
 ```
 
 ## Measured Equivalent-Topology HTTP Benchmark (5 Paired Seeds × 50 Logical Ops = 250 Ops/Engine)
-| Metric | Equivalent-Topology Naive Baseline | LEDGERLOCK |
-|---|---|---|
-| Completed Terminal Ops / Incomplete Ops | 232 / 18 | **250 / 0** |
-| Duplicate Financial Effects | 47 (14,839 FNR) | **0 (0 FNR)** |
-| Lost Durably Accepted Requests | 18 | **0** |
-| Unresolved Pending / Intentional Review Cases | 18 / 0 | **0 / 5** |
-| Partition Accepted / Auth During / Recovered After | 18 / 0 / 0 | **18 / 0 / 18** |
-| Balance Discrepancy Accounts | 24 (23,120 FNR error) | **0 (0 FNR error)** |
-| Avg Recovery Time (sec) | 0.0 | **0.358** |
-| Avg Acceptance Latency p50 / p95 (ms) | 14.044 / 34.206 | **19.130 / 40.064** |
-| Avg Terminal Settlement Latency p50 / p95 (ms) | 14.145 / 34.489 | **19.402 / 1012.660** |
-| Avg Settlement Throughput (completed ops/sec) | 50.05 | 31.55 |
+| Metric | Naive Baseline | Idempotent (No Outbox) | LEDGERLOCK |
+|---|---|---|---|
+| Completed Terminal Ops / Incomplete Ops | 232 / 18 | 232 / 18 | **250 / 0** |
+| Duplicate Financial Effects | 47 (14,839 FNR minor) | **0 (0 FNR)** | **0 (0 FNR)** |
+| Lost Durably Accepted Requests | 18 | 18 | **0** |
+| Unresolved Pending / Intentional Review Cases | 18 / 0 | 18 / 0 | **0 / 5** |
+| Partition Accepted / Auth During / Recovered After | 18 / 0 / 0 | 18 / 0 / 0 | **18 / 0 / 18** |
+| Balance Discrepancy Accounts | 24 (23,120 FNR minor) | 21 (9,756 FNR minor) | **0 (0 FNR)** |
+| Avg Recovery Time (sec) | 0.0 | 0.0 | **0.297** |
+| Avg Acceptance Latency p50 / p95 (ms) | 23.722 / 53.391 | 22.866 / 50.361 | **17.692 / 30.481** |
+| Avg Terminal Settlement Latency p50 / p95 (ms) | 23.858 / 53.765 | 23.013 / 50.995 | **17.938 / 864.754** |
+| Avg Settlement Throughput (completed ops/sec) | 43.75 | **47.37** | 35.75 |
 
 Raw artifacts: [evidence/benchmark_summary.json](evidence/benchmark_summary.json), [evidence/benchmark_summary.csv](evidence/benchmark_summary.csv), [evidence/benchmark_operations.csv](evidence/benchmark_operations.csv), [evidence/benchmark_comparison.svg](evidence/benchmark_comparison.svg).
 
