@@ -20,7 +20,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Run unit and integration tests
-        run: pytest tests/unit tests/integration -q
+        run: python -m pytest tests/unit tests/integration -q
 
   frontend-build:
     name: Frontend TypeScript & Vite Build
@@ -37,3 +37,58 @@ jobs:
         run: |
           npm ci
           npm run build
+
+  repo-hygiene:
+    name: Repository Hygiene & Link Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check no secrets, personal paths, or broken README links
+        run: |
+          ! git grep -n -I "Admin pc\|Users\\\\Admin\|ledgerlock-local-demo-token\|LEDGERLOCK_DEMO_TOKEN"
+          python - << 'EOF'
+          import re
+          from pathlib import Path
+          readme = Path("README.md").read_text(encoding="utf-8")
+          for target in re.findall(r'\]\(([^)#http][^)]*)\)', readme):
+              p = Path(target)
+              assert p.exists(), f"Broken README link: {target}"
+          print("README relative links verified.")
+          EOF
+
+  docker-compose-recovery:
+    name: Docker Compose Build & Container Crash Recovery
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install httpx for host verification
+        run: pip install httpx
+      - name: Validate Compose config & boot isolated cluster
+        env:
+          LEDGERLOCK_OPERATOR_TOKEN: ci-operator-token-32bytes-verify-only
+          LEDGERLOCK_SERVICE_TOKEN: ci-service-token-32bytes-verify-only
+        run: |
+          docker version
+          docker compose version
+          docker compose config --quiet
+          docker compose -p ledgerlock-ci up -d --build
+          sleep 6
+          docker compose -p ledgerlock-ci ps
+      - name: Run container failure-recovery & oracle verification
+        env:
+          COMPOSE_PROJECT_NAME: ledgerlock-ci
+          LEDGERLOCK_OPERATOR_TOKEN: ci-operator-token-32bytes-verify-only
+          LEDGERLOCK_SERVICE_TOKEN: ci-service-token-32bytes-verify-only
+        run: |
+          python scripts/verify_docker_recovery.py
+      - name: Tear down isolated Compose volumes
+        if: always()
+        run: |
+          docker compose -p ledgerlock-ci logs --tail=50
+          docker compose -p ledgerlock-ci down -v

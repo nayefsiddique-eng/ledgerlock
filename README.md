@@ -215,7 +215,7 @@ Prerequisites: Python, Node.js with npm, and Git. The recorded benchmark ran on 
 <summary><strong>Windows (PowerShell)</strong></summary>
 
 ```powershell
-git clone -b design/settlement-console-v2 https://github.com/nayefsiddique-eng/ledgerlock.git
+git clone https://github.com/nayefsiddique-eng/ledgerlock.git
 cd ledgerlock
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -231,7 +231,7 @@ cd ..
 <summary><strong>Linux / macOS (POSIX shell)</strong></summary>
 
 ```bash
-git clone -b design/settlement-console-v2 https://github.com/nayefsiddique-eng/ledgerlock.git
+git clone https://github.com/nayefsiddique-eng/ledgerlock.git
 cd ledgerlock
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
