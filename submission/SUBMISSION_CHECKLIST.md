@@ -10,4 +10,4 @@
 | **Presentation & demo** | **Verified** | `submission/LEDGERLOCK_Presentation.pptx`, `submission/DEMO_NARRATION_AND_RECORDING_CHECKLIST.md`, `docs/JUDGE_QA_AND_DEMO_SCRIPT.md` |
 | **Attribution & disclosures** | **Verified** | `docs/ATTRIBUTION.md`, `docs/REQUIREMENTS.md` |
 | **No secrets or personal paths** | **Verified** | `git grep` for tokens/paths = 0 matches; `runtime/.tokens.json` gitignored |
-| **Docker Compose (Optional)** | **UNVERIFIED** | `compose.yaml` & `Dockerfile.backend` present; Docker CLI unavailable on test host |
+| **Docker Compose (Optional)** | **Verified in CI** (unverified locally) | `compose.yaml`, `Dockerfile.backend`, `evidence/docker/README.md` (CI run `51563615818`) |
