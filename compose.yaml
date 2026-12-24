@@ -6,7 +6,9 @@ services:
     command: ["uvicorn", "backend.processor.app:app", "--host", "0.0.0.0", "--port", "8100"]
     environment:
       PROCESSOR_DB_PATH: /data/processor.db
-      LEDGERLOCK_DEMO_TOKEN: ${LEDGERLOCK_DEMO_TOKEN:-ledgerlock-local-demo-token}
+      MERCHANT_A_URL: http://merchant_a:8101
+      MERCHANT_B_URL: http://merchant_b:8102
+      LEDGERLOCK_SERVICE_TOKEN: ${LEDGERLOCK_SERVICE_TOKEN:?set LEDGERLOCK_SERVICE_TOKEN}
     volumes:
       - processor_data:/data
     ports:
@@ -28,7 +30,7 @@ services:
       MERCHANT_ID: merchant_a
       MERCHANT_DB_PATH: /data/merchant_a.db
       PROCESSOR_URL: http://processor:8100
-      LEDGERLOCK_DEMO_TOKEN: ${LEDGERLOCK_DEMO_TOKEN:-ledgerlock-local-demo-token}
+      LEDGERLOCK_SERVICE_TOKEN: ${LEDGERLOCK_SERVICE_TOKEN:?set LEDGERLOCK_SERVICE_TOKEN}
     volumes:
       - merchant_a_data:/data
     ports:
@@ -53,7 +55,7 @@ services:
       MERCHANT_ID: merchant_b
       MERCHANT_DB_PATH: /data/merchant_b.db
       PROCESSOR_URL: http://processor:8100
-      LEDGERLOCK_DEMO_TOKEN: ${LEDGERLOCK_DEMO_TOKEN:-ledgerlock-local-demo-token}
+      LEDGERLOCK_SERVICE_TOKEN: ${LEDGERLOCK_SERVICE_TOKEN:?set LEDGERLOCK_SERVICE_TOKEN}
     volumes:
       - merchant_b_data:/data
     ports:
@@ -79,7 +81,8 @@ services:
       PROCESSOR_URL: http://processor:8100
       MERCHANT_A_URL: http://merchant_a:8101
       MERCHANT_B_URL: http://merchant_b:8102
-      LEDGERLOCK_DEMO_TOKEN: ${LEDGERLOCK_DEMO_TOKEN:-ledgerlock-local-demo-token}
+      LEDGERLOCK_OPERATOR_TOKEN: ${LEDGERLOCK_OPERATOR_TOKEN:?set LEDGERLOCK_OPERATOR_TOKEN}
+      LEDGERLOCK_SERVICE_TOKEN: ${LEDGERLOCK_SERVICE_TOKEN:?set LEDGERLOCK_SERVICE_TOKEN}
     volumes:
       - gateway_data:/data
     ports:

@@ -19,7 +19,11 @@
 
 ### Reset Dedicated Demo Volumes
 - In **Infrastructure Control** (shortcut `6`), click **Reset Demo Volumes** and confirm.
-- Or via CLI: `curl -X POST http://127.0.0.1:8105/api/chaos/reset -H "X-Demo-Token: ledgerlock-local-demo-token"`.
+- Or via CLI using the generated operator token in `runtime/.tokens.json`:
+  ```powershell
+  $tok = (Get-Content runtime\.tokens.json | ConvertFrom-Json).operator_token
+  Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8105/api/chaos/reset -Headers @{ "X-Operator-Token" = $tok }
+  ```
 
 ---
 
