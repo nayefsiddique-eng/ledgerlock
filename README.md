@@ -276,6 +276,8 @@ Use the Customer, Merchant and Ops modes. The lost-reply story advances through 
 | 5 | Reconcile and confirm | Local status converges and queued work clears. |
 | 6 | Inspect the Payment Passport | Two intended payments, two debits, zero duplicate charges in this scenario. |
 
+The [captioned evidence walkthrough](submission/LEDGERLOCK_Demo_Walkthrough.mp4) presents genuine previously captured application states and the committed four-engine benchmark and process-kill results. It is an annotated slide video, not an uninterrupted live recording.
+
 The inspection story temporarily pauses background recovery to keep the divergence visible. Outside this inspection mode, automatic recovery operates normally. Resetting the demo can erase fictional records and requires confirmation when existing transactions are present.
 
 [Judge walkthrough and Q&A](docs/JUDGE_QA_AND_DEMO_SCRIPT.md) · [Operator manual](docs/OPERATOR_MANUAL.md) · [Recording checklist](submission/DEMO_NARRATION_AND_RECORDING_CHECKLIST.md)
@@ -351,7 +353,7 @@ ledgerlock/
 | Submission abstract | [Abstract](submission/ABSTRACT.md) |
 | Architecture | [Topology](docs/architecture.mmd) · [Recovery sequence](docs/sequence_lost_ack.mmd) |
 | Requirements coverage | [PS-02 traceability matrix](docs/REQUIREMENTS.md) |
-| Demo and Q&A | [Judge guide](docs/JUDGE_QA_AND_DEMO_SCRIPT.md) · [Recording checklist](submission/DEMO_NARRATION_AND_RECORDING_CHECKLIST.md) |
+| Demo and Q&A | [2-minute captioned evidence walkthrough (MP4)](submission/LEDGERLOCK_Demo_Walkthrough.mp4) · [Judge guide](docs/JUDGE_QA_AND_DEMO_SCRIPT.md) · [Live recording checklist](submission/DEMO_NARRATION_AND_RECORDING_CHECKLIST.md) |
 | Attribution and provenance | [Disclosure](docs/ATTRIBUTION.md) |
 
 ## Limitations

@@ -1,6 +1,6 @@
 # LEDGERLOCK — 2–3 Minute Judge Demo Narration & Recording Checklist
 
-> **Recording Status:** `OUTSTANDING` — No video recording file has been captured yet; follow this checklist during final screen capture.
+> **Evidence walkthrough:** [LEDGERLOCK_Demo_Walkthrough.mp4](LEDGERLOCK_Demo_Walkthrough.mp4). This captioned video uses genuine committed application screenshots and measured benchmark data, not uninterrupted live footage. A separate live screen recording remains outstanding; use the checklist below for that recording.
 
 ## Timed Narration (2m 30s)
 - **0:00–0:25 (Thesis & Architecture):** "LEDGERLOCK guarantees at-most-once financial effects across retries, partitions, and lost acknowledgements. We run four independent processes with separate SQLite WAL databases: Merchant A, Merchant B, an authoritative Processor, and an HTTP-only Reconciler."

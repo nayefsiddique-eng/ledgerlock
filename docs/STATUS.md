@@ -12,4 +12,4 @@
 
 ## Remaining Constraints
 - **Docker / Compose**: Verified in GitHub Actions CI (`ubuntu-latest`); unverified locally (Docker CLI not installed on Windows host).
-- **Screen Recording**: Video capture `OUTSTANDING` (3-minute manual walkthrough in `docs/OPERATOR_MANUAL.md`).
+- **Demonstration media**: Captioned evidence walkthrough supplied in `submission/LEDGERLOCK_Demo_Walkthrough.mp4` (genuine earlier application captures plus committed measured data); an uninterrupted live screen recording remains outstanding.
