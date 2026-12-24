@@ -105,7 +105,9 @@ def main() -> int:
         # 7. Payment Passport verify
         op_id = r1.json()["projection"]["canonical_op_id"]
         pp = client.get(f"{GW}/api/transactions/{op_id}/passport").json()
-        ver = client.post(f"{GW}/api/passports/verify", json=pp).json()
+        ver_resp = client.post(f"{GW}/api/passports/verify", json=pp, headers=hdr)
+        ver_resp.raise_for_status()
+        ver = ver_resp.json()
         assert ver["valid"] is True
 
         result: dict[str, Any] = {
