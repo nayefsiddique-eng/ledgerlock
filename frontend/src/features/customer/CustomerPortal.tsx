@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { apiPost } from "../../services/api";
 import type {
@@ -34,6 +34,53 @@ const STORY_STEPS = [
   "6. Verified result",
 ];
 
+const STORY_STORAGE_KEY = "ledgerlock.story.v1";
+
+interface PersistedStoryState {
+  viewMode: "STORY" | "MANUAL";
+  storyStep: number;
+  storyKey1: string;
+  storyKey2: string;
+  storyRetryCount: number;
+}
+
+function makeKey(prefix: string): string {
+  return `${prefix}-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function loadPersistedStory(): PersistedStoryState {
+  try {
+    const raw = window.sessionStorage.getItem(STORY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedStoryState>;
+      if (
+        typeof parsed.storyStep === "number" &&
+        parsed.storyStep >= 1 &&
+        parsed.storyStep <= 6 &&
+        typeof parsed.storyKey1 === "string" &&
+        typeof parsed.storyKey2 === "string"
+      ) {
+        return {
+          viewMode: parsed.viewMode === "MANUAL" ? "MANUAL" : "STORY",
+          storyStep: parsed.storyStep,
+          storyKey1: parsed.storyKey1,
+          storyKey2: parsed.storyKey2,
+          storyRetryCount: typeof parsed.storyRetryCount === "number" ? parsed.storyRetryCount : 0,
+        };
+      }
+    }
+  } catch {
+    // Ignore storage read errors.
+  }
+  return {
+    viewMode: "STORY",
+    storyStep: 1,
+    storyKey1: makeKey("story-1"),
+    storyKey2: makeKey("story-2"),
+    storyRetryCount: 0,
+  };
+}
+
 export function CustomerPortal({
   overview,
   topology,
@@ -55,12 +102,15 @@ export function CustomerPortal({
   onDownload: (data: unknown, filename: string) => void;
   busy: boolean;
 }) {
-  const [viewMode, setViewMode] = useState<"STORY" | "MANUAL">("STORY");
-  const [storyStep, setStoryStep] = useState<number>(1);
+  const initial = useRef<PersistedStoryState>(loadPersistedStory());
+  const [viewMode, setViewMode] = useState<"STORY" | "MANUAL">(initial.current.viewMode);
+  const [storyStep, setStoryStep] = useState<number>(initial.current.storyStep);
   const [storyReviewing, setStoryReviewing] = useState<boolean>(false);
-  const [storyKey1, setStoryKey1] = useState<string>(() => `story-1-${Date.now().toString().slice(-6)}`);
-  const [storyKey2, setStoryKey2] = useState<string>(() => `story-2-${Date.now().toString().slice(-6)}`);
-  const [storyRetryCount, setStoryRetryCount] = useState<number>(0);
+  const [storyKey1, setStoryKey1] = useState<string>(initial.current.storyKey1);
+  const [storyKey2, setStoryKey2] = useState<string>(initial.current.storyKey2);
+  const [storyRetryCount, setStoryRetryCount] = useState<number>(initial.current.storyRetryCount);
+  const [storyError, setStoryError] = useState<string | null>(null);
+  const inFlightRef = useRef<boolean>(false);
 
   const [payer, setPayer] = useState("acc_alice");
   const [merchantId, setMerchantId] = useState("merchant_a");
@@ -72,6 +122,21 @@ export function CustomerPortal({
     http_status: number;
     projection: MerchantRequest;
   } | null>(null);
+
+  useEffect(() => {
+    try {
+      const payload: PersistedStoryState = {
+        viewMode,
+        storyStep,
+        storyKey1,
+        storyKey2,
+        storyRetryCount,
+      };
+      window.sessionStorage.setItem(STORY_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage write errors.
+    }
+  }, [viewMode, storyStep, storyKey1, storyKey2, storyRetryCount]);
 
   const procOnline = Boolean(overview?.nodes?.processor?.online);
   const payerAcc = overview?.accounts?.find((a) => a.account_id === payer);
@@ -109,70 +174,144 @@ export function CustomerPortal({
   const ashaDebits = journalEntries.filter(
     (j) => j.account_id === "acc_alice" && j.entry_type === "DEBIT"
   );
+  const totalDebitedMinor = ashaDebits.reduce((sum, j) => sum + Math.abs(j.delta), 0);
+  const duplicateCharges = Math.max(0, ashaDebits.length - 2);
+  const step6Ok = ashaDebits.length === 2 && duplicateCharges === 0 && totalDebitedMinor === 3000;
+
+  // Verify persisted story step against live backend state
+  const backendReady = Boolean(overview && topology);
+  let storyMismatchReason: string | null = null;
+  if (backendReady && storyStep > 1) {
+    if (storyAuth1?.status !== "CONFIRMED") {
+      storyMismatchReason = "Payment 1 is not confirmed in the backend ledger.";
+    } else if ((storyStep === 3 || storyStep === 4) && !isAPartitioned) {
+      storyMismatchReason = "Merchant A is no longer disconnected on the backend.";
+    } else if ((storyStep === 4 || storyStep === 5 || storyStep === 6) && !storyReq2) {
+      storyMismatchReason = "Payment 2 is missing from Merchant A's local store.";
+    } else if (storyStep === 6 && storyAuth2?.status !== "CONFIRMED") {
+      storyMismatchReason = "Payment 2 is not yet confirmed by the processor.";
+    }
+  }
 
   async function resetStory() {
-    await onRunAction(() => apiPost("/chaos/reset"), "Reset Demo");
-    setStoryStep(1);
-    setStoryReviewing(false);
-    setStoryRetryCount(0);
-    setStoryKey1(`story-1-${Date.now().toString().slice(-6)}`);
-    setStoryKey2(`story-2-${Date.now().toString().slice(-6)}`);
-    setLastSubmission(null);
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    try {
+      await onRunAction(() => apiPost("/chaos/reset"), "Reset Demo");
+      setStoryStep(1);
+      setStoryReviewing(false);
+      setStoryRetryCount(0);
+      setStoryError(null);
+      setStoryKey1(makeKey("story-1"));
+      setStoryKey2(makeKey("story-2"));
+      setLastSubmission(null);
+    } finally {
+      inFlightRef.current = false;
+    }
   }
 
   async function runStoryPay1() {
-    const res = await onSubmitPayment({
-      merchant: "merchant_a",
-      payer_id: "acc_alice",
-      payee_id: "acc_merch_a",
-      amount: 1500,
-      idempotency_key: storyKey1,
-    });
-    setStoryReviewing(false);
-    if (res) setStoryStep(2);
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setStoryError(null);
+    try {
+      const freshKey1 = makeKey("story-1");
+      const freshKey2 = makeKey("story-2");
+      setStoryKey1(freshKey1);
+      setStoryKey2(freshKey2);
+      setStoryRetryCount(0);
+      const res = await onRunAction<{ projection?: MerchantRequest }>(async () => {
+        await apiPost("/chaos/reset");
+        return await apiPost<{ projection?: MerchantRequest }>("/payments", {
+          merchant: "merchant_a",
+          payer_id: "acc_alice",
+          payee_id: "acc_merch_a",
+          amount: 1500,
+          idempotency_key: freshKey1,
+        });
+      }, "Customer Payment");
+      setStoryReviewing(false);
+      if (res?.projection?.status === "CONFIRMED") {
+        setStoryStep(2);
+      } else {
+        setStoryError(
+          `Payment 1 returned status ${res?.projection?.status || "UNKNOWN"} instead of CONFIRMED; staying on step 1.`
+        );
+      }
+    } finally {
+      inFlightRef.current = false;
+    }
   }
 
   async function runStoryCutNetwork() {
-    const res = await onRunAction(
-      () => apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: true } }),
-      "Cut Merchant A Network"
-    );
-    if (res !== null) setStoryStep(3);
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setStoryError(null);
+    try {
+      const res = await onRunAction(
+        () => apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: true } }),
+        "Cut Merchant A Network"
+      );
+      if (res !== null) setStoryStep(3);
+    } finally {
+      inFlightRef.current = false;
+    }
   }
 
   async function runStoryPay2() {
-    const res = await onSubmitPayment({
-      merchant: "merchant_a",
-      payer_id: "acc_alice",
-      payee_id: "acc_merch_a",
-      amount: 1500,
-      idempotency_key: storyKey2,
-    });
-    setStoryReviewing(false);
-    if (res) setStoryStep(4);
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setStoryError(null);
+    try {
+      const res = await onSubmitPayment({
+        merchant: "merchant_a",
+        payer_id: "acc_alice",
+        payee_id: "acc_merch_a",
+        amount: 1500,
+        idempotency_key: storyKey2,
+      });
+      setStoryReviewing(false);
+      if (res) setStoryStep(4);
+    } finally {
+      inFlightRef.current = false;
+    }
   }
 
   async function runStoryRetry2() {
-    const res = await onSubmitPayment({
-      merchant: "merchant_a",
-      payer_id: "acc_alice",
-      payee_id: "acc_merch_a",
-      amount: 1500,
-      idempotency_key: storyKey2,
-    });
-    if (res) {
-      setStoryRetryCount((c) => c + 1);
-      setStoryStep(5);
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setStoryError(null);
+    try {
+      const res = await onSubmitPayment({
+        merchant: "merchant_a",
+        payer_id: "acc_alice",
+        payee_id: "acc_merch_a",
+        amount: 1500,
+        idempotency_key: storyKey2,
+      });
+      if (res) {
+        setStoryRetryCount((c) => c + 1);
+        setStoryStep(5);
+      }
+    } finally {
+      inFlightRef.current = false;
     }
   }
 
   async function runStoryReconnectReconcile() {
-    const res = await onRunAction(async () => {
-      await apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: false } });
-      await apiPost("/chaos/retry-outbox?merchant=merchant_a");
-      return await apiPost("/reconcile");
-    }, "Reconnect and Reconcile");
-    if (res !== null) setStoryStep(6);
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setStoryError(null);
+    try {
+      const res = await onRunAction(async () => {
+        await apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: false } });
+        await apiPost("/chaos/retry-outbox?merchant=merchant_a");
+        return await apiPost("/reconcile");
+      }, "Reconnect and Reconcile");
+      if (res !== null) setStoryStep(6);
+    } finally {
+      inFlightRef.current = false;
+    }
   }
 
   async function submitNew(useExistingKey: boolean) {
@@ -230,7 +369,9 @@ export function CustomerPortal({
     3: "Asha taps Pay again for another 15.00 FNR; Merchant A accepts it locally as Pending and never shows success.",
     4: "Asha taps Retry on that uncertain payment; it reuses her original request key so she cannot be charged twice.",
     5: "Reconnect Merchant A, flush its outbox, and run reconciliation so the processor commits the payment once.",
-    6: "Both intended payments settled safely: Asha was debited exactly twice (30.00 FNR total), with zero duplicate charges.",
+    6: step6Ok
+      ? `Both intended payments settled safely: Asha was debited ${ashaDebits.length} times (${formatCurrency(totalDebitedMinor)} total), with ${duplicateCharges} duplicate charges.`
+      : `Verification failed: expected 2 ledger debits (30.00 FNR), observed ${ashaDebits.length} debits (${formatCurrency(totalDebitedMinor)}).`,
   };
 
   return (
@@ -270,196 +411,239 @@ export function CustomerPortal({
 
       {viewMode === "STORY" ? (
         <div style={{ display: "grid", gap: 20 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 8 }}>
-            {STORY_STEPS.map((label, idx) => {
-              const stepNum = idx + 1;
-              const isCurrent = storyStep === stepNum;
-              const isDone = storyStep > stepNum || (storyStep === 6 && stepNum === 6);
-              return (
-                <div
-                  key={label}
-                  style={{
-                    padding: "8px 10px",
-                    borderRadius: "var(--radius-sm)",
-                    border: `1px solid ${isCurrent ? "var(--accent-primary)" : isDone ? "var(--sage)" : "var(--border-default)"}`,
-                    background: isCurrent ? "var(--accent-soft)" : "var(--surface-bg)",
-                    fontSize: 12.5,
-                    fontWeight: isCurrent ? 600 : 500,
-                    color: isCurrent ? "var(--text-primary)" : "var(--text-secondary)",
-                  }}
-                >
-                  {label}
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="surface" style={{ display: "grid", gap: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          {storyMismatchReason ? (
+            <div className="surface" style={{ display: "grid", gap: 12 }} data-testid="story-mismatch-box">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div className="surface-title">Story state out of sync with backend</div>
+                <StatusPill status="REVIEW_REQUIRED" />
+              </div>
+              <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
+                {storyMismatchReason}
+              </div>
               <div>
-                <div style={{ fontSize: 12.5, color: "var(--text-muted)", fontWeight: 500 }}>
-                  Step {storyStep} of 6
-                </div>
-                <div style={{ fontSize: 18, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }} data-testid="story-sentence">
-                  {storySentence[storyStep]}
-                </div>
-              </div>
-              <StatusPill status={isAPartitioned ? "PARTITIONED" : procOnline ? "ONLINE" : "OFFLINE"} />
-            </div>
-
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-              {storyStep === 1 && (
-                storyReviewing ? (
-                  <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "10px 14px", background: "var(--surface-tint)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-default)", width: "100%" }}>
-                    <span style={{ fontSize: 14, fontWeight: 500 }}>
-                      Review payment: <strong>Asha</strong> → <strong>Merchant A</strong> for <strong>15.00 FNR</strong>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn"
-                      data-testid="story-confirm-pay-1"
-                      style={{ padding: "10px 20px", fontSize: 15 }}
-                      disabled={busy}
-                      onClick={() => void runStoryPay1()}
-                    >
-                      Confirm &amp; Pay 15.00 FNR
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy}
-                      onClick={() => setStoryReviewing(false)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn"
-                    data-testid="story-btn-step-1"
-                    style={{ padding: "12px 24px", fontSize: 15 }}
-                    disabled={busy}
-                    onClick={() => setStoryReviewing(true)}
-                  >
-                    Review 15.00 FNR payment
-                  </button>
-                )
-              )}
-
-              {storyStep === 2 && (
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  data-testid="story-btn-step-2"
-                  style={{ padding: "12px 24px", fontSize: 15 }}
-                  disabled={busy}
-                  onClick={() => void runStoryCutNetwork()}
-                >
-                  Cut the network
-                </button>
-              )}
-
-              {storyStep === 3 && (
-                storyReviewing ? (
-                  <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "10px 14px", background: "var(--surface-tint)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-default)", width: "100%" }}>
-                    <span style={{ fontSize: 14, fontWeight: 500 }}>
-                      Review payment: <strong>Asha</strong> → <strong>Merchant A</strong> for <strong>15.00 FNR</strong>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn"
-                      data-testid="story-confirm-pay-2"
-                      style={{ padding: "10px 20px", fontSize: 15 }}
-                      disabled={busy}
-                      onClick={() => void runStoryPay2()}
-                    >
-                      Confirm &amp; Pay 15.00 FNR
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy}
-                      onClick={() => setStoryReviewing(false)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn"
-                    data-testid="story-btn-step-3"
-                    style={{ padding: "12px 24px", fontSize: 15 }}
-                    disabled={busy}
-                    onClick={() => setStoryReviewing(true)}
-                  >
-                    Review 15.00 FNR payment
-                  </button>
-                )
-              )}
-
-              {storyStep === 4 && (
                 <button
                   type="button"
                   className="btn"
-                  data-testid="story-btn-step-4"
-                  style={{ padding: "12px 24px", fontSize: 15 }}
+                  data-testid="story-start-over-btn"
                   disabled={busy}
-                  onClick={() => void runStoryRetry2()}
+                  onClick={() => void resetStory()}
                 >
-                  Retry the same payment
+                  Start over
                 </button>
-              )}
-
-              {storyStep === 5 && (
-                <button
-                  type="button"
-                  className="btn"
-                  data-testid="story-btn-step-5"
-                  style={{ padding: "12px 24px", fontSize: 15 }}
-                  disabled={busy}
-                  onClick={() => void runStoryReconnectReconcile()}
-                >
-                  Reconnect and reconcile
-                </button>
-              )}
-
-              {storyStep === 6 && (
-                <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }} data-testid="story-verified-banner">
-                  <StatusPill status={ashaDebits.length === 2 ? "PASSED" : "PENDING"} />
-                  <span style={{ fontSize: 14, fontWeight: 600 }}>
-                    2 intended payments · {ashaDebits.length} ledger debit(s) · 0 duplicate charges
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={busy}
-                    onClick={() => void resetStory()}
-                  >
-                    Run again
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <details data-testid="story-details">
-              <summary style={{ cursor: "pointer", fontSize: 13, color: "var(--text-secondary)" }}>
-                Details
-              </summary>
-              <div style={{ marginTop: 10, display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                <div>
-                  Payment 1 key: <span className="mono">{storyKey1}</span>
-                  {storyAuth1 ? <> · Op <span className="mono">{storyAuth1.canonical_op_id}</span></> : null}
-                </div>
-                <div>
-                  Payment 2 key (unchanged on retry{storyRetryCount > 0 ? `, retried ${storyRetryCount}x` : ""}):{" "}
-                  <span className="mono" data-testid="story-details-key2">{storyKey2}</span>
-                  {storyReq2 ? <> · Op <span className="mono">{storyReq2.canonical_op_id}</span> · Hash <span className="mono">{shortId(storyReq2.payload_hash, 16)}</span></> : null}
-                </div>
               </div>
-            </details>
-          </div>
+            </div>
+          ) : (
+            <>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 8 }}>
+                {STORY_STEPS.map((label, idx) => {
+                  const stepNum = idx + 1;
+                  const isCurrent = storyStep === stepNum;
+                  const isDone = storyStep > stepNum || (storyStep === 6 && stepNum === 6 && step6Ok);
+                  return (
+                    <div
+                      key={label}
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: "var(--radius-sm)",
+                        border: `1px solid ${isCurrent ? "var(--accent-primary)" : isDone ? "var(--sage)" : "var(--border-default)"}`,
+                        background: isCurrent ? "var(--accent-soft)" : "var(--surface-bg)",
+                        fontSize: 12.5,
+                        fontWeight: isCurrent ? 600 : 500,
+                        color: isCurrent ? "var(--text-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {label}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="surface" style={{ display: "grid", gap: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <div>
+                    <div style={{ fontSize: 12.5, color: "var(--text-muted)", fontWeight: 500 }}>
+                      Step {storyStep} of 6
+                    </div>
+                    <div style={{ fontSize: 18, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }} data-testid="story-sentence">
+                      {storySentence[storyStep]}
+                    </div>
+                  </div>
+                  <StatusPill status={isAPartitioned ? "PARTITIONED" : procOnline ? "ONLINE" : "OFFLINE"} />
+                </div>
+
+                {storyError && (
+                  <div
+                    role="alert"
+                    style={{
+                      padding: "10px 14px",
+                      background: "var(--crimson-soft)",
+                      border: "1px solid var(--crimson-border)",
+                      color: "var(--crimson)",
+                      borderRadius: "var(--radius-sm)",
+                      fontSize: 13.5,
+                    }}
+                  >
+                    {storyError}
+                  </div>
+                )}
+
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  {storyStep === 1 && (
+                    storyReviewing ? (
+                      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "10px 14px", background: "var(--surface-tint)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-default)", width: "100%" }}>
+                        <span style={{ fontSize: 14, fontWeight: 500 }}>
+                          Review payment: <strong>Asha</strong> → <strong>Merchant A</strong> for <strong>15.00 FNR</strong>
+                        </span>
+                        <button
+                          type="button"
+                          className="btn"
+                          data-testid="story-confirm-pay-1"
+                          style={{ padding: "10px 20px", fontSize: 15 }}
+                          disabled={busy}
+                          onClick={() => void runStoryPay1()}
+                        >
+                          Confirm &amp; Pay 15.00 FNR
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={busy}
+                          onClick={() => setStoryReviewing(false)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn"
+                        data-testid="story-btn-step-1"
+                        style={{ padding: "12px 24px", fontSize: 15 }}
+                        disabled={busy}
+                        onClick={() => setStoryReviewing(true)}
+                      >
+                        Review 15.00 FNR payment
+                      </button>
+                    )
+                  )}
+
+                  {storyStep === 2 && (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      data-testid="story-btn-step-2"
+                      style={{ padding: "12px 24px", fontSize: 15 }}
+                      disabled={busy}
+                      onClick={() => void runStoryCutNetwork()}
+                    >
+                      Cut the network
+                    </button>
+                  )}
+
+                  {storyStep === 3 && (
+                    storyReviewing ? (
+                      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "10px 14px", background: "var(--surface-tint)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-default)", width: "100%" }}>
+                        <span style={{ fontSize: 14, fontWeight: 500 }}>
+                          Review payment: <strong>Asha</strong> → <strong>Merchant A</strong> for <strong>15.00 FNR</strong>
+                        </span>
+                        <button
+                          type="button"
+                          className="btn"
+                          data-testid="story-confirm-pay-2"
+                          style={{ padding: "10px 20px", fontSize: 15 }}
+                          disabled={busy}
+                          onClick={() => void runStoryPay2()}
+                        >
+                          Confirm &amp; Pay 15.00 FNR
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={busy}
+                          onClick={() => setStoryReviewing(false)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn"
+                        data-testid="story-btn-step-3"
+                        style={{ padding: "12px 24px", fontSize: 15 }}
+                        disabled={busy}
+                        onClick={() => setStoryReviewing(true)}
+                      >
+                        Review 15.00 FNR payment
+                      </button>
+                    )
+                  )}
+
+                  {storyStep === 4 && (
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="story-btn-step-4"
+                      style={{ padding: "12px 24px", fontSize: 15 }}
+                      disabled={busy}
+                      onClick={() => void runStoryRetry2()}
+                    >
+                      Retry the same payment
+                    </button>
+                  )}
+
+                  {storyStep === 5 && (
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="story-btn-step-5"
+                      style={{ padding: "12px 24px", fontSize: 15 }}
+                      disabled={busy}
+                      onClick={() => void runStoryReconnectReconcile()}
+                    >
+                      Reconnect and reconcile
+                    </button>
+                  )}
+
+                  {storyStep === 6 && (
+                    <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }} data-testid="story-verified-banner">
+                      <StatusPill status={step6Ok ? "PASSED" : "FAIL"} />
+                      <span style={{ fontSize: 14, fontWeight: 600 }}>
+                        {step6Ok
+                          ? `2 intended payments · ${ashaDebits.length} ledger debit(s) · ${duplicateCharges} duplicate charges`
+                          : `Ledger check failed: ${ashaDebits.length} debit(s) recorded (${formatCurrency(totalDebitedMinor)})`}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={busy}
+                        onClick={() => void resetStory()}
+                      >
+                        Run again
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <details data-testid="story-details">
+                  <summary style={{ cursor: "pointer", fontSize: 13, color: "var(--text-secondary)" }}>
+                    Details
+                  </summary>
+                  <div style={{ marginTop: 10, display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                    <div>
+                      Payment 1 key: <span className="mono">{storyKey1}</span>
+                      {storyAuth1 ? <> · Op <span className="mono">{storyAuth1.canonical_op_id}</span></> : null}
+                    </div>
+                    <div>
+                      Payment 2 key (unchanged on retry{storyRetryCount > 0 ? `, retried ${storyRetryCount}x` : ""}):{" "}
+                      <span className="mono" data-testid="story-details-key2">{storyKey2}</span>
+                      {storyReq2 ? <> · Op <span className="mono">{storyReq2.canonical_op_id}</span> · Hash <span className="mono">{shortId(storyReq2.payload_hash, 16)}</span></> : null}
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </>
+          )}
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16 }}>
             <div className="surface" data-testid="story-panel-customer">
