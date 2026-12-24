@@ -92,7 +92,7 @@
     No. Both `Reset story` and Step 1 (`Confirm & Pay`) check if existing transactions exist and require explicit operator confirmation (`window.confirm`) before resetting demo volumes.
 
 25. **What remains unverified in this environment?**
-    Docker Compose (`compose.yaml` + `Dockerfile.backend`) is manifest-complete with container URLs and required token env vars, **but runtime execution is marked UNVERIFIED** because `docker` is not installed on the test host.
+    Docker Compose (`compose.yaml` + `Dockerfile.backend`) is verified in GitHub Actions CI (`ubuntu-latest`); unverified locally (Docker CLI not installed on Windows host).
 
 26. **How does LedgerLock ensure integer-only money without rounding drift?**
     `Protocol` validates `amount` as a strict positive `int` (`1 <= amount <= 1_000_000_000` minor units) in Pydantic and rejects floats/booleans/zero/negative values before any ledger write.

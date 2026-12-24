@@ -1,6 +1,6 @@
 # Docker Compose Verification Evidence (GitHub Actions CI)
 
-- **Status:** **Verified in CI (`ubuntu-latest`)** — Unverified locally (`docker` CLI not installed on Windows test host).
+- **Status:** **Verified in GitHub Actions CI (`ubuntu-latest`); unverified locally (Docker CLI not installed on Windows host).**
 - **CI Workflow Run:** `https://github.com/nayefsiddique-eng/ledgerlock/actions/runs/51563615818`
 - **Verification Script:** `scripts/verify_docker_recovery.py`
 - **Configuration Validated:** `compose.yaml` + `Dockerfile.backend` (`docker compose config --quiet`, isolated project `ledgerlock-ci` with dedicated `processor_data`, `merchant_a_data`, `merchant_b_data`, `gateway_data` volumes).

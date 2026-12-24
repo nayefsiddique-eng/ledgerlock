@@ -1,0 +1,17 @@
+{
+  "generated_at": "2026-12-24T11:40:31.273746+00:00",
+  "total_seeds": 500,
+  "seed_range": [
+    1,
+    500
+  ],
+  "passed": 500,
+  "failed": 0,
+  "failing_seeds": [],
+  "kills_by_target": {
+    "processor": 329,
+    "merchant_a": 211,
+    "merchant_b": 194
+  },
+  "elapsed_sec": 2066.59
+}

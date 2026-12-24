@@ -258,6 +258,7 @@ def _run_merchant_forwarder_engine(
     tmp_dir: Path,
     op_tok: str,
     svc_tok: str,
+    client_retry_after_partition: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     op_rows: list[dict[str, Any]] = []
     svc_hdr = {"X-Service-Token": svc_tok}
@@ -295,6 +296,7 @@ def _run_merchant_forwarder_engine(
             accepted: set[tuple[str, str]] = set()
             part_acc = 0
             part_auth_during = 0
+            part_ops_to_retry: list[tuple[str, WorkloadOp, float]] = []
             t0_all = time.perf_counter()
 
             for op in ops:
@@ -317,6 +319,8 @@ def _run_merchant_forwarder_engine(
                     if r.status_code in (200, 202):
                         accepted.add((op.payer_id, op.logical_key))
                         part_acc += 1
+                        if client_retry_after_partition:
+                            part_ops_to_retry.append((m_url, op, t0))
                     acc_lat.append(acc_dt)
                     op_rows.append({"engine": engine_name, "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": "LOST_DURING_PARTITION", "acceptance_ms": acc_dt, "settlement_ms": None})
                     continue
@@ -340,13 +344,27 @@ def _run_merchant_forwarder_engine(
                 status = r.json().get("status", "UNKNOWN") if r.status_code < 400 else "ERROR"
                 op_rows.append({"engine": engine_name, "seed": seed, "op_index": op.op_index, "fault_mode": op.fault_mode, "status": status, "acceptance_ms": dt, "settlement_ms": dt})
 
+            part_recovered = 0
+            rec_sec = 0.0
+            if client_retry_after_partition and part_ops_to_retry:
+                t_rec_0 = time.perf_counter()
+                for mu, pop, t_start in part_ops_to_retry:
+                    r_ret = client.post(f"{mu}/payments", json={
+                        "payer_id": pop.payer_id, "payee_id": pop.payee_id, "amount": pop.amount,
+                        "currency": "FNR", "idempotency_key": pop.logical_key,
+                    })
+                    if r_ret.status_code == 200 and r_ret.json().get("status") in ("CONFIRMED", "FAILED", "REVERSED"):
+                        part_recovered += 1
+                        set_lat.append(round((time.perf_counter() - t_start) * 1000, 3))
+                rec_sec = time.perf_counter() - t_rec_0
+
             elapsed = time.perf_counter() - t0_all
             summary = derive_metrics_from_persisted(
                 engine=engine_name, seed=seed, ops=ops, client=client,
                 proc_url=urls["proc"], ma_url=urls["ma"], mb_url=urls["mb"], gw_url=None,
                 accepted_keys=accepted, acceptance_lat_ms=acc_lat, settlement_lat_ms=set_lat,
-                elapsed_sec=elapsed, recovery_time_sec=0.0, partition_accepted=part_acc,
-                partition_authorized_during=part_auth_during, partition_recovered_after=0,
+                elapsed_sec=elapsed, recovery_time_sec=rec_sec, partition_accepted=part_acc,
+                partition_authorized_during=part_auth_during, partition_recovered_after=part_recovered,
             )
     finally:
         for p in (mb, ma, proc):
@@ -355,7 +373,7 @@ def _run_merchant_forwarder_engine(
     return summary, op_rows
 
 
-def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     op_rows: list[dict[str, Any]] = []
     op_tok, svc_tok = ensure_local_tokens_in_env()
     op_hdr = {"X-Operator-Token": op_tok}
@@ -386,6 +404,20 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
         svc_tok=svc_tok,
     )
     op_rows.extend(m_rows)
+
+    # --- 3. FOURTH BASELINE (idempotent processor + client retry after partition heals, no outbox) ---
+    c_sum, c_rows = _run_merchant_forwarder_engine(
+        engine_name="idempotent_client_retry",
+        naive_no_idempotency="0",
+        ports={"proc": 19175, "ma": 19176, "mb": 19177},
+        seed=seed,
+        ops=ops,
+        tmp_dir=tmp_dir,
+        op_tok=op_tok,
+        svc_tok=svc_tok,
+        client_retry_after_partition=True,
+    )
+    op_rows.extend(c_rows)
 
     # --- 2. LEDGERLOCK (4 real independent HTTP processes, pooled httpx.AsyncClient) ---
     ports = {"proc": 19200, "ma": 19201, "mb": 19202, "gw": 19205}
@@ -503,45 +535,50 @@ def run_paired_seed(seed: int, ops: list[WorkloadOp], tmp_dir: Path) -> tuple[di
         for p in (gw_proc, mb_proc, ma_proc, p_proc):
             stop_proc(p)
 
-    return n_sum, m_sum, l_sum, op_rows
+    return n_sum, m_sum, c_sum, l_sum, op_rows
 
 
 def write_svg_plot(summaries: list[dict[str, Any]], out_path: Path) -> None:
     naive_runs = [s for s in summaries if s["engine"] == "naive_baseline"]
     mid_runs = [s for s in summaries if s["engine"] == "idempotent_no_outbox"]
+    cli_runs = [s for s in summaries if s["engine"] == "idempotent_client_retry"]
     ll_runs = [s for s in summaries if s["engine"] == "ledgerlock"]
 
     metrics = [
-        ("Duplicate Effects", sum(r["duplicate_effects_count"] for r in naive_runs), sum(r["duplicate_effects_count"] for r in mid_runs), sum(r["duplicate_effects_count"] for r in ll_runs)),
-        ("Lost Accepted Ops", sum(r["lost_accepted_requests"] for r in naive_runs), sum(r["lost_accepted_requests"] for r in mid_runs), sum(r["lost_accepted_requests"] for r in ll_runs)),
-        ("Balance Discrepancies", sum(r["balance_discrepancy_accounts"] for r in naive_runs), sum(r["balance_discrepancy_accounts"] for r in mid_runs), sum(r["balance_discrepancy_accounts"] for r in ll_runs)),
+        ("Duplicate Effects", sum(r["duplicate_effects_count"] for r in naive_runs), sum(r["duplicate_effects_count"] for r in mid_runs), sum(r["duplicate_effects_count"] for r in cli_runs), sum(r["duplicate_effects_count"] for r in ll_runs)),
+        ("Lost Accepted Ops", sum(r["lost_accepted_requests"] for r in naive_runs), sum(r["lost_accepted_requests"] for r in mid_runs), sum(r["lost_accepted_requests"] for r in cli_runs), sum(r["lost_accepted_requests"] for r in ll_runs)),
+        ("Balance Discrepancies", sum(r["balance_discrepancy_accounts"] for r in naive_runs), sum(r["balance_discrepancy_accounts"] for r in mid_runs), sum(r["balance_discrepancy_accounts"] for r in cli_runs), sum(r["balance_discrepancy_accounts"] for r in ll_runs)),
     ]
-    max_val = max(1, max(max(m[1], m[2], m[3]) for m in metrics))
+    max_val = max(1, max(max(m[1], m[2], m[3], m[4]) for m in metrics))
 
-    width, height = 820, 320
+    width, height = 860, 320
     bars = []
-    for idx, (label, n_val, m_val, l_val) in enumerate(metrics):
-        x0 = 80 + idx * 245
+    for idx, (label, n_val, m_val, c_val, l_val) in enumerate(metrics):
+        x0 = 75 + idx * 255
         n_h = int((n_val / max_val) * 160)
         m_h = int((m_val / max_val) * 160)
+        c_h = int((c_val / max_val) * 160)
         l_h = int((l_val / max_val) * 160)
         bars.append(
-            f'<rect x="{x0}" y="{220 - n_h}" width="44" height="{max(2, n_h)}" fill="#ef4444" rx="4"/>'
-            f'<text x="{x0 + 22}" y="{212 - n_h}" fill="#fca5a5" font-size="12" text-anchor="middle">{n_val}</text>'
-            f'<rect x="{x0 + 52}" y="{220 - m_h}" width="44" height="{max(2, m_h)}" fill="#f59e0b" rx="4"/>'
-            f'<text x="{x0 + 74}" y="{212 - m_h}" fill="#fcd34d" font-size="12" text-anchor="middle">{m_val}</text>'
-            f'<rect x="{x0 + 104}" y="{220 - l_h}" width="44" height="{max(2, l_h)}" fill="#3b82f6" rx="4"/>'
-            f'<text x="{x0 + 126}" y="{212 - l_h}" fill="#93c5fd" font-size="12" text-anchor="middle">{l_val}</text>'
-            f'<text x="{x0 + 74}" y="248" fill="#cbd5e1" font-size="13" text-anchor="middle">{label}</text>'
+            f'<rect x="{x0}" y="{220 - n_h}" width="36" height="{max(2, n_h)}" fill="#ef4444" rx="4"/>'
+            f'<text x="{x0 + 18}" y="{212 - n_h}" fill="#fca5a5" font-size="11" text-anchor="middle">{n_val}</text>'
+            f'<rect x="{x0 + 42}" y="{220 - m_h}" width="36" height="{max(2, m_h)}" fill="#f59e0b" rx="4"/>'
+            f'<text x="{x0 + 60}" y="{212 - m_h}" fill="#fcd34d" font-size="11" text-anchor="middle">{m_val}</text>'
+            f'<rect x="{x0 + 84}" y="{220 - c_h}" width="36" height="{max(2, c_h)}" fill="#8b5cf6" rx="4"/>'
+            f'<text x="{x0 + 102}" y="{212 - c_h}" fill="#c4b5fd" font-size="11" text-anchor="middle">{c_val}</text>'
+            f'<rect x="{x0 + 126}" y="{220 - l_h}" width="36" height="{max(2, l_h)}" fill="#3b82f6" rx="4"/>'
+            f'<text x="{x0 + 144}" y="{212 - l_h}" fill="#93c5fd" font-size="11" text-anchor="middle">{l_val}</text>'
+            f'<text x="{x0 + 81}" y="248" fill="#cbd5e1" font-size="13" text-anchor="middle">{label}</text>'
         )
 
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
   <rect width="100%" height="100%" fill="#0f172a" rx="8"/>
-  <text x="30" y="34" fill="#f8fafc" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="600">3-Engine HTTP Benchmark (5 Seeds x 50 Ops = 250 Ops)</text>
-  <rect x="405" y="20" width="12" height="12" fill="#ef4444" rx="2"/><text x="422" y="31" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="11">Naive</text>
-  <rect x="475" y="20" width="12" height="12" fill="#f59e0b" rx="2"/><text x="492" y="31" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="11">Idempotent (No Outbox)</text>
-  <rect x="645" y="20" width="12" height="12" fill="#3b82f6" rx="2"/><text x="662" y="31" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="11">LEDGERLOCK</text>
-  <line x1="60" y1="220" x2="780" y2="220" stroke="#334155" stroke-width="1"/>
+  <text x="30" y="34" fill="#f8fafc" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="600">4-Engine HTTP Benchmark (5 Seeds x 50 Ops = 250 Ops)</text>
+  <rect x="330" y="20" width="10" height="10" fill="#ef4444" rx="2"/><text x="344" y="29" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="10">Naive</text>
+  <rect x="395" y="20" width="10" height="10" fill="#f59e0b" rx="2"/><text x="409" y="29" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="10">Idempotent (No Outbox)</text>
+  <rect x="540" y="20" width="10" height="10" fill="#8b5cf6" rx="2"/><text x="554" y="29" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="10">Idempotent + Client Retry</text>
+  <rect x="705" y="20" width="10" height="10" fill="#3b82f6" rx="2"/><text x="719" y="29" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-size="10">LEDGERLOCK</text>
+  <line x1="60" y1="220" x2="820" y2="220" stroke="#334155" stroke-width="1"/>
   {''.join(bars)}
   <text x="30" y="295" fill="#94a3b8" font-family="Segoe UI, Arial, sans-serif" font-size="11">All metrics derived from successful HTTP responses &amp; persisted SQLite WAL records.</text>
 </svg>"""
@@ -561,11 +598,12 @@ def main() -> None:
         tmp_dir = Path(td)
         for seed in seeds:
             workload = generate_workload(seed, n_ops=n_ops)
-            n_sum, m_sum, l_sum, rows = run_paired_seed(seed, workload, tmp_dir)
+            n_sum, m_sum, c_sum, l_sum, rows = run_paired_seed(seed, workload, tmp_dir)
             (RUNS_DIR / f"naive_baseline_seed{seed}.json").write_text(json.dumps(n_sum, indent=2), encoding="utf-8")
             (RUNS_DIR / f"idempotent_no_outbox_seed{seed}.json").write_text(json.dumps(m_sum, indent=2), encoding="utf-8")
+            (RUNS_DIR / f"idempotent_client_retry_seed{seed}.json").write_text(json.dumps(c_sum, indent=2), encoding="utf-8")
             (RUNS_DIR / f"ledgerlock_seed{seed}.json").write_text(json.dumps(l_sum, indent=2), encoding="utf-8")
-            all_summaries.extend([n_sum, m_sum, l_sum])
+            all_summaries.extend([n_sum, m_sum, c_sum, l_sum])
             all_ops.extend(rows)
 
     with open(EVIDENCE_DIR / "benchmark_operations.csv", "w", newline="", encoding="utf-8") as f:
@@ -620,6 +658,7 @@ def main() -> None:
         "aggregates": {
             "naive_baseline": agg("naive_baseline"),
             "idempotent_no_outbox": agg("idempotent_no_outbox"),
+            "idempotent_client_retry": agg("idempotent_client_retry"),
             "ledgerlock": agg("ledgerlock"),
         },
         "runs": all_summaries,

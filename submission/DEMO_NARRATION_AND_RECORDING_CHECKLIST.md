@@ -4,14 +4,14 @@
 
 ## Timed Narration (2m 30s)
 - **0:00–0:25 (Thesis & Architecture):** "LEDGERLOCK guarantees at-most-once financial effects across retries, partitions, and lost acknowledgements. We run four independent processes with separate SQLite WAL databases: Merchant A, Merchant B, an authoritative Processor, and an HTTP-only Reconciler."
-- **0:25–0:55 (Live Lost-ACK Demo):** Click **Run Judge Demo** on the Overview page (or run `python scripts/demo.py --seed 42 --start-cluster`). Point out Merchant A holding `PENDING` while Processor already committed `CONFIRMED` (`ACK_LOST`), and watch the HTTP Reconciler auto-resolve Merchant A to `CONFIRMED` without a second debit.
-- **0:55–1:30 (Idempotency, Conflict & Concurrency):** Show cross-merchant replay returning the same `canonical_op_id`, `HTTP 409` on conflicting amount, and concurrent competing payments from Merchant A and B where only one succeeds and the loser receives an authoritative `FAILED`.
-- **1:30–2:05 (Reconciliation, Tamper Detection & Oracle):** Open the **Reconciliation** tab to show `AUTO_RESOLVED` vs `REVIEW_REQUIRED` (staged mismatch) and run the non-destructive audit hash-chain tamper test. Highlight the Independent Oracle (`PASSED`).
-- **2:05–2:30 (Paired Benchmark & Honest Trade-offs):** Open **Benchmark** to show 300 paired ops: Naive Baseline had 55 duplicate effects and 19 lost requests; LEDGERLOCK had 0 duplicates, 0 lost requests, and 0 balance discrepancies, trading ~3 ms median latency for durability.
+- **0:25–0:55 (Live Lost-ACK Demo):** Open **Customer** mode (`Run the story` — or run `python scripts/demo.py --seed 42 --start-cluster`), arm `Drop next confirmation`, and submit the second 15.00 FNR payment. Point out Merchant A holding `Pending` while Processor already committed `Confirmed`, then retry with the exact same idempotency key and reconcile without a second debit.
+- **0:55–1:30 (Idempotency, Conflict & Concurrency):** Show cross-merchant replay returning the same `canonical_op_id`, `HTTP 409` on conflicting amount, and **Concurrency Lab** concurrent competing payments where overspend is blocked with `0` negative balances.
+- **1:30–2:05 (Reconciliation, Tamper Detection & Oracle):** Open **Reconciliation cases** to show `Auto-resolved` vs `Requires review` (staged mismatch) and **Audit Evidence** to run the non-destructive tamper/truncation probe. Highlight the Independent Oracle (`PASSED`).
+- **2:05–2:30 (4-Engine Benchmark & Honest Trade-offs):** Open **Benchmark Results** to show 250 paired ops per engine across 4 engines: Naive Baseline had 47 duplicate effects and 18 lost requests; Idempotent (No Outbox) had 0 duplicates but still 18 lost requests; Idempotent + Client Retry recovered 18/18 when the client stays alive (`54.11 ops/s`); LEDGERLOCK had 0 duplicates, 0 lost requests, and 0 balance discrepancies even when clients disconnect, trading 22.282 ms median / 1088.170 ms p95 settlement latency (`29.88 ops/s`) for durable outbox recovery.
 
 ## Recording Checklist
 - [ ] Start cluster: `python scripts/run_local.py start`
 - [ ] Start UI: `cd frontend && npm run dev`
 - [ ] Open `http://127.0.0.1:5173`, verify zero browser console errors
-- [ ] Record 1080p screen capture covering all 6 tabs + `Run Judge Demo`
+- [ ] Record 1080p screen capture covering Customer, Merchant A/B, and Operations modes
 - [ ] Stop cluster: `python scripts/run_local.py stop`

@@ -11,5 +11,5 @@
 | M6: Final Regression & Submission Freeze | DONE | `26/26` tests PASSED (`pytest_results_final.xml`); PDF, PPTX, clean ZIP verified |
 
 ## Remaining Constraints
-- **Docker / Compose**: Not installed on this Windows host; Compose build/up/health remains `UNVERIFIED`.
+- **Docker / Compose**: Verified in GitHub Actions CI (`ubuntu-latest`); unverified locally (Docker CLI not installed on Windows host).
 - **Screen Recording**: Video capture `OUTSTANDING` (3-minute manual walkthrough in `docs/OPERATOR_MANUAL.md`).

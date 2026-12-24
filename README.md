@@ -172,29 +172,29 @@ Pending is an honest uncertainty state, not a success indicator. Cases with cont
 
 ## Measured results
 
-### Three architectures, same workload
+### Four architectures, same workload
 
 The distributed HTTP benchmark uses equivalent process topology, identical logical identities and payloads, and the same five seeded failure schedules (42, 101, 202, 303, 404). Each architecture processes 50 logical operations per seed.
 
-| Metric | Naive | Idempotency only | **LedgerLock** |
-| --- | ---: | ---: | ---: |
-| Terminal operations | 232/250 | 232/250 | **250/250** |
-| Duplicate financial effects | 47 | 0 | **0** |
-| Duplicate effect amount (FNR minor) | 14,839 | 0 | **0** |
-| Lost accepted requests | 18 | 18 | **0** |
-| Unresolved pending operations | 18 | 18 | **0** |
-| Intentional review cases | 0 | 0 | **5** |
-| Account balance discrepancies (aggregate account count) | 24 | 21 | **0** |
-| Absolute balance error (FNR minor) | 23,120 | 9,756 | **0** |
-| Partition acceptance / authorization during outage | 18 / 0 | 18 / 0 | **18 / 0** |
-| Recovered after partition | 0/18 | 0/18 | **18/18** |
-| Average recovery time | N/A | N/A | **0.297 s** |
-| Conservation / negative-balance violations | 0 / 0 | 0 / 0 | **0 / 0** |
-| Mean per-run acceptance p50 / p95 (ms) | 23.722 / 53.391 | 22.866 / 50.361 | 17.692 / 30.481 |
-| Mean per-run terminal settlement p50 / p95 (ms) | 23.858 / 53.765 | 23.013 / 50.995 | 17.938 / 864.754 |
-| Mean settlement throughput (terminal ops/s) | 43.75 | 47.37 | 35.75 |
+| Metric | Naive | Idempotency only | Idempotent + Client Retry | **LedgerLock** |
+| --- | ---: | ---: | ---: | ---: |
+| Terminal operations | 232/250 | 232/250 | **250/250** | **250/250** |
+| Duplicate financial effects | 47 | 0 | **0** | **0** |
+| Duplicate effect amount (FNR minor) | 14,839 | 0 | **0** | **0** |
+| Lost accepted requests | 18 | 18 | **0** | **0** |
+| Unresolved pending operations | 18 | 18 | **0** | **0** |
+| Intentional review cases | 0 | 0 | 0 | **5** |
+| Account balance discrepancies (aggregate account count) | 24 | 21 | **0** | **0** |
+| Absolute balance error (FNR minor) | 23,120 | 9,756 | **0** | **0** |
+| Partition acceptance / authorization during outage | 18 / 0 | 18 / 0 | **18 / 0** | **18 / 0** |
+| Recovered after partition | 0/18 | 0/18 | **18/18** | **18/18** |
+| Average recovery time | N/A | N/A | **0.050 s** | **0.351 s** |
+| Conservation / negative-balance violations | 0 / 0 | 0 / 0 | **0 / 0** | **0 / 0** |
+| Mean per-run acceptance p50 / p95 (ms) | 13.802 / 35.461 | 14.899 / 35.198 | 13.470 / 32.046 | 21.774 / 41.524 |
+| Mean per-run terminal settlement p50 / p95 (ms) | 13.956 / 35.725 | 15.097 / 35.349 | 13.772 / 227.785 | 22.282 / 1088.170 |
+| Mean settlement throughput (terminal ops/s) | 50.14 | 49.29 | 54.11 | 29.88 |
 
-**What the middle baseline reveals:** idempotency alone prevents repeated charges in this workload, but it does not preserve the 18 partition-accepted requests. LedgerLock adds persistent outboxes and reconciliation to close that gap.
+**What the four-engine comparison reveals:** processor idempotency alone eliminates duplicate debits (`0` vs `47`), but without recovery it still loses the `18` partition-accepted requests. When a live client remembers failed requests and retries after the partition heals (`Idempotent + Client Retry`), it also recovers all `18/18` requests (`0` balance error) and runs faster (`54.11 ops/s`, `0.050 s` recovery) than LedgerLock (`29.88 ops/s`, `0.351 s` recovery). LedgerLock's persistent merchant outbox and HTTP reconciler exist for when clients disconnect/crash or merchants must converge autonomously and surface contradictory evidence (`5` staged review cases).
 
 **Trade-off:** LedgerLock's terminal settlement tail latency and throughput are worse under this fault schedule. Durability and waiting for post-partition convergence have a cost. The five intentionally staged review cases are not hidden. Global money conservation alone also cannot detect every incorrect transfer.
 
@@ -261,7 +261,7 @@ Open **http://127.0.0.1:5173** (or the URL printed by Vite if that port is occup
 
 If a node is unavailable, use `python scripts/run_local.py status` with the virtual environment's Python, inspect the ignored runtime logs and restart the affected service. Stop the cluster with `python scripts/run_local.py stop`. Do not delete runtime data to fix a temporary connectivity issue.
 
-A Docker Compose manifest is supplied for evaluation, but it was not executed on the test host. The local Python + Vite path is the documented demonstration path.
+Docker Compose runtime status: **Verified in GitHub Actions CI (`ubuntu-latest`); unverified locally (Docker CLI not installed on Windows host)**. The local Python + Vite path is the documented demonstration path.
 
 ## Live walkthrough
 
@@ -288,7 +288,7 @@ The inspection story temporarily pauses background recovery to keep the divergen
 | Browser interaction suite | 7 passed, including five consecutive lost-reply repetitions |
 | Deterministic multi-process demo | 9 phases passed in committed demo evidence |
 | Concurrent stress | 5 × 200 requests in the regression suite |
-| Docker Compose runtime | Not verified |
+| Docker Compose runtime | Verified in GitHub Actions CI (`ubuntu-latest`); unverified locally (Docker CLI not installed on Windows host) |
 
 The committed [JUnit report](evidence/pytest_results_final.xml) and [demo evidence](evidence/demo_evidence.json) record historical executions. The latest seven-browser-test result was reported during final local acceptance. These are not continuously running CI status indicators.
 
