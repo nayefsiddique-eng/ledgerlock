@@ -38,6 +38,7 @@ class MerchantFaultConfig(BaseModel):
     partition_send: bool = False
     partition_receive: bool = False
     drop_next_ack: bool = False
+    pause_auto_retry: bool = False
     crash_before_send: bool = False
     crash_before_delivery_ack: bool = False
 
@@ -169,7 +170,7 @@ def create_merchant_app(
         while True:
             try:
                 store = get_store()
-                if not state["fault"].partition_send:
+                if not state["fault"].partition_send and not state["fault"].pause_auto_retry:
                     due = await asyncio.to_thread(store.get_due_outbox)
                     for item in due:
                         await deliver_outbox_item(item, client)

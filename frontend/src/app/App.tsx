@@ -145,6 +145,11 @@ export default function App() {
                 runAction(() => apiPost("/payments", payload), "Customer Payment")
               }
               onRunAction={runAction}
+              onInspectPassport={(opId) => {
+                void loadOpEvidence(opId);
+                setMode("OPERATIONS");
+                setWs("passport");
+              }}
               onDownload={downloadJson}
               busy={busy}
             />

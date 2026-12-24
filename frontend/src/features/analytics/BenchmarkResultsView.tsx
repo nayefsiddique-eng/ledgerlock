@@ -221,6 +221,18 @@ export function BenchmarkResultsView({
                 <td className="num"><strong>{ll.total_balance_discrepancy_accounts} ({formatCurrency(ll.total_balance_abs_error_minor)})</strong></td>
               </tr>
               <tr>
+                <td>Unresolved Pending / Intentional Review Cases</td>
+                <td className="num">{naive.total_unresolved_pending_ops} / {naive.total_intentional_review_cases}</td>
+                <td className="num">{mid.total_unresolved_pending_ops} / {mid.total_intentional_review_cases}</td>
+                <td className="num"><strong>{ll.total_unresolved_pending_ops} / {ll.total_intentional_review_cases}</strong></td>
+              </tr>
+              <tr>
+                <td>Avg Recovery Time (sec)</td>
+                <td className="num" style={{ color: "var(--text-muted)" }}>N/A (no recovery)</td>
+                <td className="num" style={{ color: "var(--text-muted)" }}>N/A (no recovery)</td>
+                <td className="num"><strong>{ll.avg_recovery_time_sec} s</strong></td>
+              </tr>
+              <tr>
                 <td>Partition Accepted / Auth During / Recovered</td>
                 <td className="num">{naive.partition_accepted} / {naive.partition_authorized_during} / {naive.partition_recovered_after}</td>
                 <td className="num">{mid.partition_accepted} / {mid.partition_authorized_during} / {mid.partition_recovered_after}</td>

@@ -98,8 +98,19 @@ def create_gateway_app(
     async def reconcile_loop() -> None:
         while True:
             try:
-                res = await run_http_reconciliation(get_store(), cfg, merch_urls, proc_url, http_client=get_client())
-                state["last_reconcile"] = {"timestamp": utc_now_iso(), "summary": res}
+                # Respect temporary pause_auto_retry fault during manual lost-reply inspection
+                paused = False
+                for m_url in merch_urls.values():
+                    try:
+                        fr = await get_client().get(f"{m_url}/faults", timeout=1.0)
+                        if fr.status_code == 200 and fr.json().get("pause_auto_retry"):
+                            paused = True
+                            break
+                    except Exception:
+                        pass
+                if not paused:
+                    res = await run_http_reconciliation(get_store(), cfg, merch_urls, proc_url, http_client=get_client())
+                    state["last_reconcile"] = {"timestamp": utc_now_iso(), "summary": res}
             except asyncio.CancelledError:
                 break
             except Exception:

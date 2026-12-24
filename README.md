@@ -72,7 +72,7 @@ python3 -m venv .venv
 | Unresolved Pending / Intentional Review Cases | 18 / 0 | 18 / 0 | **0 / 5** |
 | Partition Accepted / Auth During / Recovered After | 18 / 0 / 0 | 18 / 0 / 0 | **18 / 0 / 18** |
 | Balance Discrepancy Accounts | 24 (23,120 FNR minor) | 21 (9,756 FNR minor) | **0 (0 FNR)** |
-| Avg Recovery Time (sec) | 0.0 | 0.0 | **0.297** |
+| Avg Recovery Time (sec) | N/A (no recovery) | N/A (no recovery) | **0.297** |
 | Avg Acceptance Latency p50 / p95 (ms) | 23.722 / 53.391 | 22.866 / 50.361 | **17.692 / 30.481** |
 | Avg Terminal Settlement Latency p50 / p95 (ms) | 23.858 / 53.765 | 23.013 / 50.995 | **17.938 / 864.754** |
 | Avg Settlement Throughput (completed ops/sec) | 43.75 | **47.37** | 35.75 |

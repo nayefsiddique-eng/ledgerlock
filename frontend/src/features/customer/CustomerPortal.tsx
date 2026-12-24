@@ -27,14 +27,14 @@ const MERCHANTS = [
 
 const STORY_STEPS = [
   "1. Pay 15.00 FNR",
-  "2. Cut network",
-  "3. Pay while offline",
-  "4. Retry same payment",
-  "5. Reconnect & reconcile",
+  "2. Drop next reply",
+  "3. Pay (reply lost)",
+  "4. Retry same key",
+  "5. Reconcile",
   "6. Verified result",
 ];
 
-const STORY_STORAGE_KEY = "ledgerlock.story.v1";
+const STORY_STORAGE_KEY = "ledgerlock.story.v2";
 
 interface PersistedStoryState {
   viewMode: "STORY" | "MANUAL";
@@ -89,6 +89,7 @@ export function CustomerPortal({
   merchantRequests,
   onSubmitPayment,
   onRunAction,
+  onInspectPassport,
   onDownload,
   busy,
 }: {
@@ -99,6 +100,7 @@ export function CustomerPortal({
   merchantRequests: { merchant_a: MerchantRequest[]; merchant_b: MerchantRequest[] };
   onSubmitPayment: (payload: Record<string, any>) => Promise<any>;
   onRunAction: <T>(fn: () => Promise<T>, label: string) => Promise<T | null>;
+  onInspectPassport?: (opId: string) => void;
   onDownload: (data: unknown, filename: string) => void;
   busy: boolean;
 }) {
@@ -142,8 +144,9 @@ export function CustomerPortal({
   const payerAcc = overview?.accounts?.find((a) => a.account_id === payer);
   const ashaAcc = overview?.accounts?.find((a) => a.account_id === "acc_alice");
   const merchAAcc = overview?.accounts?.find((a) => a.account_id === "acc_merch_a");
-  const linkA = topology?.links?.find((l) => l.source === "merchant_a");
-  const isAPartitioned = Boolean(linkA?.send_partitioned);
+  const merchAFault = overview?.nodes?.merchant_a?.data?.fault || {};
+  const isDropNextAckArmed = Boolean(merchAFault.drop_next_ack);
+  const isAutoRetryPaused = Boolean(merchAFault.pause_auto_retry);
   const merchInfo = MERCHANTS.find((m) => m.id === merchantId) || MERCHANTS[0];
 
   const allLocalReqs = [
@@ -177,6 +180,10 @@ export function CustomerPortal({
   const totalDebitedMinor = ashaDebits.reduce((sum, j) => sum + Math.abs(j.delta), 0);
   const duplicateCharges = Math.max(0, ashaDebits.length - 2);
   const step6Ok = ashaDebits.length === 2 && duplicateCharges === 0 && totalDebitedMinor === 3000;
+  const isLostReplyDivergence =
+    Boolean(storyReq2) &&
+    storyReq2?.status === "PENDING" &&
+    storyAuth2?.status === "CONFIRMED";
 
   // Verify persisted story step against live backend state
   const backendReady = Boolean(overview && topology);
@@ -184,8 +191,8 @@ export function CustomerPortal({
   if (backendReady && storyStep > 1) {
     if (storyAuth1?.status !== "CONFIRMED") {
       storyMismatchReason = "Payment 1 is not confirmed in the backend ledger.";
-    } else if ((storyStep === 3 || storyStep === 4) && !isAPartitioned) {
-      storyMismatchReason = "Merchant A is no longer disconnected on the backend.";
+    } else if (storyStep === 3 && !isDropNextAckArmed) {
+      storyMismatchReason = "The lost-reply fault is no longer armed on Merchant A.";
     } else if ((storyStep === 4 || storyStep === 5 || storyStep === 6) && !storyReq2) {
       storyMismatchReason = "Payment 2 is missing from Merchant A's local store.";
     } else if (storyStep === 6 && storyAuth2?.status !== "CONFIRMED") {
@@ -243,14 +250,18 @@ export function CustomerPortal({
     }
   }
 
-  async function runStoryCutNetwork() {
+  async function runStoryArmDropAck() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setStoryError(null);
     try {
       const res = await onRunAction(
-        () => apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: true } }),
-        "Cut Merchant A Network"
+        () =>
+          apiPost("/chaos/faults", {
+            target: "merchant_a",
+            fault: { drop_next_ack: true, pause_auto_retry: true },
+          }),
+        "Arm Lost Reply (drop_next_ack)"
       );
       if (res !== null) setStoryStep(3);
     } finally {
@@ -298,16 +309,19 @@ export function CustomerPortal({
     }
   }
 
-  async function runStoryReconnectReconcile() {
+  async function runStoryReconcile() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setStoryError(null);
     try {
       const res = await onRunAction(async () => {
-        await apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: false } });
+        await apiPost("/chaos/faults", {
+          target: "merchant_a",
+          fault: { drop_next_ack: false, pause_auto_retry: false },
+        });
         await apiPost("/chaos/retry-outbox?merchant=merchant_a");
         return await apiPost("/reconcile");
-      }, "Reconnect and Reconcile");
+      }, "Reconcile Lost Reply");
       if (res !== null) setStoryStep(6);
     } finally {
       inFlightRef.current = false;
@@ -365,10 +379,10 @@ export function CustomerPortal({
 
   const storySentence: Record<number, string> = {
     1: "Asha sends 15.00 FNR to Merchant A while the network is healthy.",
-    2: "Cut the network between Merchant A and the processor so payments are queued locally instead of reaching the ledger.",
-    3: "Asha taps Pay again for another 15.00 FNR; Merchant A accepts it locally as Pending and never shows success.",
-    4: "Asha taps Retry on that uncertain payment; it reuses her original request key so she cannot be charged twice.",
-    5: "Reconnect Merchant A, flush its outbox, and run reconciliation so the processor commits the payment once.",
+    2: "Arm a lost-reply fault so the processor commits the next payment but drops its reply before Merchant A hears back.",
+    3: "Asha taps Pay again for 15.00 FNR; the processor commits the debit, but Merchant A still shows Pending.",
+    4: "Asha taps Retry on that uncertain payment; it reuses her original request key so the ledger never charges her twice.",
+    5: "Re-enable delivery and run HTTP reconciliation so Merchant A learns the payment already settled.",
     6: step6Ok
       ? `Both intended payments settled safely: Asha was debited ${ashaDebits.length} times (${formatCurrency(totalDebitedMinor)} total), with ${duplicateCharges} duplicate charges.`
       : `Verification failed: expected 2 ledger debits (30.00 FNR), observed ${ashaDebits.length} debits (${formatCurrency(totalDebitedMinor)}).`,
@@ -468,8 +482,26 @@ export function CustomerPortal({
                       {storySentence[storyStep]}
                     </div>
                   </div>
-                  <StatusPill status={isAPartitioned ? "PARTITIONED" : procOnline ? "ONLINE" : "OFFLINE"} />
+                  <StatusPill status={isDropNextAckArmed ? "PENDING" : procOnline ? "ONLINE" : "OFFLINE"} />
                 </div>
+
+                {isLostReplyDivergence && (
+                  <div
+                    role="status"
+                    data-testid="story-divergence-banner"
+                    style={{
+                      padding: "12px 14px",
+                      background: "var(--amber-soft)",
+                      border: "1px solid #fde68a",
+                      color: "var(--amber)",
+                      borderRadius: "var(--radius-sm)",
+                      fontSize: 14,
+                      fontWeight: 600,
+                    }}
+                  >
+                    Money moved on the ledger; merchant has not heard back
+                  </div>
+                )}
 
                 {storyError && (
                   <div
@@ -534,9 +566,9 @@ export function CustomerPortal({
                       data-testid="story-btn-step-2"
                       style={{ padding: "12px 24px", fontSize: 15 }}
                       disabled={busy}
-                      onClick={() => void runStoryCutNetwork()}
+                      onClick={() => void runStoryArmDropAck()}
                     >
-                      Cut the network
+                      Drop next confirmation
                     </button>
                   )}
 
@@ -599,9 +631,9 @@ export function CustomerPortal({
                       data-testid="story-btn-step-5"
                       style={{ padding: "12px 24px", fontSize: 15 }}
                       disabled={busy}
-                      onClick={() => void runStoryReconnectReconcile()}
+                      onClick={() => void runStoryReconcile()}
                     >
-                      Reconnect and reconcile
+                      Reconcile and confirm
                     </button>
                   )}
 
@@ -613,6 +645,16 @@ export function CustomerPortal({
                           ? `2 intended payments · ${ashaDebits.length} ledger debit(s) · ${duplicateCharges} duplicate charges`
                           : `Ledger check failed: ${ashaDebits.length} debit(s) recorded (${formatCurrency(totalDebitedMinor)})`}
                       </span>
+                      {storyAuth2 && onInspectPassport && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          data-testid="story-inspect-passport-btn"
+                          onClick={() => onInspectPassport(storyAuth2.canonical_op_id)}
+                        >
+                          Inspect Payment Passport
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-secondary"
@@ -639,6 +681,11 @@ export function CustomerPortal({
                       <span className="mono" data-testid="story-details-key2">{storyKey2}</span>
                       {storyReq2 ? <> · Op <span className="mono">{storyReq2.canonical_op_id}</span> · Hash <span className="mono">{shortId(storyReq2.payload_hash, 16)}</span></> : null}
                     </div>
+                    <div>
+                      Auto-retry disclosure: Merchant A automatic outbox retry and background reconciler ticks are{" "}
+                      <strong>{isAutoRetryPaused ? "paused (pause_auto_retry=true)" : "active"}</strong>{" "}
+                      only during steps 2–4 so the Pending state after a dropped reply remains visible until you manually retry or reconcile.
+                    </div>
                   </div>
                 </details>
               </div>
@@ -649,7 +696,7 @@ export function CustomerPortal({
             <div className="surface" data-testid="story-panel-customer">
               <div className="surface-header">
                 <div className="surface-title">Customer (Asha)</div>
-                <StatusPill status={storyAuth2?.status || storyReq2?.status || storyAuth1?.status || storyReq1?.status || "ONLINE"} />
+                <StatusPill status={storyReq2?.status || storyAuth1?.status || storyReq1?.status || "ONLINE"} />
               </div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Available balance</div>
               <div style={{ fontSize: 28, fontWeight: 600, margin: "4px 0 10px" }} data-testid="story-asha-balance">
@@ -658,13 +705,13 @@ export function CustomerPortal({
               <div style={{ display: "grid", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span>Payment 1 (15.00 FNR)</span>
-                  {storyReq1 ? <StatusPill status={storyAuth1?.status || storyReq1.status} /> : <span>Not sent</span>}
+                  {storyReq1 ? <StatusPill status={storyReq1.status} /> : <span>Not sent</span>}
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span>Payment 2 (15.00 FNR)</span>
                   {storyReq2 ? (
                     <span data-testid="story-pay2-status">
-                      <StatusPill status={storyAuth2?.status || storyReq2.status} />
+                      <StatusPill status={storyReq2.status} />
                     </span>
                   ) : (
                     <span>Not sent</span>
@@ -676,14 +723,17 @@ export function CustomerPortal({
             <div className="surface" data-testid="story-panel-merchant">
               <div className="surface-header">
                 <div className="surface-title">Merchant A</div>
-                <StatusPill status={isAPartitioned ? "PARTITIONED" : "ONLINE"} />
+                <StatusPill status={isDropNextAckArmed ? "PENDING" : "ONLINE"} />
               </div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Queued in outbox</div>
               <div style={{ fontSize: 28, fontWeight: 600, margin: "4px 0 10px" }} data-testid="story-outbox-count">
                 {overview?.outbox_backlog ? overview.outbox_backlog.merchant_a : "Unavailable"}
               </div>
               <div style={{ display: "grid", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>
-                <div>Link to processor: <strong>{isAPartitioned ? "Disconnected" : "Connected"}</strong></div>
+                <div>
+                  Reply fault:{" "}
+                  <strong>{isDropNextAckArmed ? "Drop next confirmation armed" : isAutoRetryPaused ? "Reply dropped (auto-retry paused)" : "Normal"}</strong>
+                </div>
                 <div>Local requests saved: <strong>{merchantRequests.merchant_a.length}</strong></div>
               </div>
             </div>
