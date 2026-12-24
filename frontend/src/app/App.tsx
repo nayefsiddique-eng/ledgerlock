@@ -103,17 +103,17 @@ export default function App() {
         <PageHeader
           title={
             mode === "CUSTOMER"
-              ? "Customer Payment Portal"
+              ? "Customer Payments"
               : mode === "MERCHANT"
-                ? "Merchant Settlement Portal"
+                ? "Merchant Settlement"
                 : activeNav.label
           }
           subtitle={
             mode === "CUSTOMER"
-              ? "Simulated customer checkout · Fictional currency (FNR)"
+              ? "Payment checkout and settlement tracking"
               : mode === "MERCHANT"
-                ? "Independent merchant outbox queues and authoritative matches"
-                : `${activeNav.group.charAt(0) + activeNav.group.slice(1).toLowerCase()} · Fictional currency (FNR)`
+                ? "Local outbox queues and processor matches"
+                : `${activeNav.group.charAt(0) + activeNav.group.slice(1).toLowerCase()}`
           }
           leftSlot={<StatusPill status={headerStatus} />}
           onRefresh={refreshAll}

@@ -1,32 +1,30 @@
-# LEDGERLOCK — Fault-Tolerant Distributed Payment Reconciliation & Operations Platform
+# LedgerLock — Distributed Payment Reconciliation Engine
 
 **INVENTRA 2026 — Problem Statement PS-02**
 
-> **Simulation Notice:** All accounts, balances, transfers, and settlement messages in LEDGERLOCK are fictional (`FNR` — Fictional Rupee minor units). This is an isolated educational simulation, not a payment service.
+> **Simulation Notice:** All accounts, balances, transfers, and settlement messages are fictional (`FNR` minor units). This is an isolated educational simulation, not a payment service.
 
-## Winning Thesis
-A payment can be delivered or attempted more than once, but its financial effect must occur **at most once** for the same logical operation, with eventual terminal determination only when connectivity and durable storage recover. LEDGERLOCK separates **durable local acceptance** (merchant outbox) from **authoritative settlement** (single-writer serialized processor ledger) and **HTTP-only explainable reconciliation**.
+## Problem & Protocol
+A payment can be attempted or delivered more than once, but its financial effect must occur **at most once** for the same logical operation. LedgerLock separates **durable local acceptance** (merchant SQLite WAL outbox) from **authoritative settlement** (single-writer serialized processor ledger using `BEGIN IMMEDIATE`) and **HTTP-only reconciliation**.
 
-## 8-Workspace Operations Console & P0/P1 Capabilities
-1. **Command Center**: Live topology, authoritative balances, active split-brain divergence, and **Financial Blast Radius** (separating `Queued Pending Value (Uncertain)` from `Balance Discrepancy (Oracle)`, returning `UNKNOWN / UNAVAILABLE` when evidence is unavailable).
-2. **Payment Explorer**: Searchable canonical operations table with split-pane inspector, merchant projections, double-entry journal, and Passport export.
-3. **Temporal Debugger**: 4-lane timeline (`merchant_a`, `merchant_b`, `processor`, `reconciler`) with `OBSERVED` timestamps and historical state scrubber.
-4. **Ledger Intelligence**: Account-level double-entry drilldowns, reversal links, and conservation verification.
-5. **Reconciliation Workspace**: Exception inbox, **Recovery Dry Run** (read-only preview), safe HTTP reconcile, and hardened **Synthetic CSV Reconciliation** (schema/amount/duplicate/missing-settlement checks).
-6. **Infrastructure Control**: Manual payment/reversal initiation, partition/reconnect, ACK-drop fault arming, contradiction injection, and CLI process restart guidance.
-7. **Integrity Center**: All 6 oracle invariants, **Verifiable Payment Passport** JSON export, and standalone offline verifier (`python scripts/verify_passport.py`).
-8. **Analytics & Incidents**: Measured equivalent-topology HTTP benchmark and exportable **Incident Postmortem**.
+## Workspaces & Capabilities
+- **Customer Payments**: Guided **Run the story** lost-reply walkthrough (`drop_next_ack` -> `Pending` -> idempotent retry -> reconcile) and manual two-step checkout.
+- **Merchant Settlement**: Independent Merchant A / B outbox queues, retry schedules, and processor comparisons.
+- **Command Center & Payments**: Live settlement network, 4-way ledger balance verification, split-pane inspector, and double-entry drilldowns.
+- **Reconciliation & Integrity**: Structured expected-vs-observed cases, recovery dry-run, CSV reconciliation, Payment Passport export/verification, and audit hash-chain checks.
+- **Infrastructure & Analytics**: Concurrency laboratory, fault controls, 3-engine benchmark results, and incident postmortems.
 
-See [docs/architecture.mmd](docs/architecture.mmd), [docs/sequence_lost_ack.mmd](docs/sequence_lost_ack.mmd), and [docs/OPERATOR_MANUAL.md](docs/OPERATOR_MANUAL.md).
+See [docs/architecture.mmd](docs/architecture.mmd), [docs/sequence_lost_ack.mmd](docs/sequence_lost_ack.mmd), [docs/OPERATOR_MANUAL.md](docs/OPERATOR_MANUAL.md), [docs/JUDGE_QA_AND_DEMO_SCRIPT.md](docs/JUDGE_QA_AND_DEMO_SCRIPT.md), and [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md).
 
-## UI Screenshots (Captured from Live Browser Verification)
-- Operations Command Center (`1440x900`): [evidence/screenshots/command_center_prototype_1440.png](evidence/screenshots/command_center_prototype_1440.png)
-- Customer Payment Portal (`1440x900`): [evidence/screenshots/geist_customer_portal_1440.png](evidence/screenshots/geist_customer_portal_1440.png)
-- Merchant Settlement Portal (`1440x900`): [evidence/screenshots/geist_merchant_portal_1440.png](evidence/screenshots/geist_merchant_portal_1440.png)
-- Controlled Concurrency Laboratory (`1440x900`): [evidence/screenshots/geist_concurrency_lab_1440.png](evidence/screenshots/geist_concurrency_lab_1440.png)
-- Verifiable Payment Passport & Tamper Check (`1440x900`): [evidence/screenshots/geist_passport_verify_1440.png](evidence/screenshots/geist_passport_verify_1440.png)
-- Incident Command Center (`1440x900`): [evidence/screenshots/geist_incident_reports_1440.png](evidence/screenshots/geist_incident_reports_1440.png)
-- Mobile Command Center (`390x844`): [evidence/screenshots/geist_mobile_390.png](evidence/screenshots/geist_mobile_390.png)
+## Screenshots
+- Command Center (`1440×900`): [evidence/screenshots/command_center_1440.png](evidence/screenshots/command_center_1440.png)
+- Lost-Reply Divergence (`Pending` vs Ledger): [evidence/screenshots/story_lost_reply_divergence.png](evidence/screenshots/story_lost_reply_divergence.png)
+- Verified Story Result (`2` Debits, `0` Duplicates): [evidence/screenshots/story_verified_result.png](evidence/screenshots/story_verified_result.png)
+- Merchant Settlement Portal (`1440×900`): [evidence/screenshots/merchant_a_portal.png](evidence/screenshots/merchant_a_portal.png)
+- Concurrency Laboratory (`1440×900`): [evidence/screenshots/concurrency_lab.png](evidence/screenshots/concurrency_lab.png)
+- Payment Passport Verification (`1440×900`): [evidence/screenshots/payment_passport_verify.png](evidence/screenshots/payment_passport_verify.png)
+- 3-Engine Benchmark Results (`1440×900`): [evidence/screenshots/benchmark_results.png](evidence/screenshots/benchmark_results.png)
+- Mobile Command Center (`390×844`): [evidence/screenshots/mobile_command_center_390.png](evidence/screenshots/mobile_command_center_390.png)
 
 ## Quickstart
 

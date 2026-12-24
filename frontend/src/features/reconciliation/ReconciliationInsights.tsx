@@ -96,7 +96,7 @@ export function ReconciliationInsights({
         <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-default)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span className="surface-title">Node Reconciliation Breakdown</span>
           <button type="button" className="drill-link" onClick={() => onNavigate("exceptions")}>
-            Exception Inbox →
+            Reconciliation cases →
           </button>
         </div>
         <div className="table-wrap">

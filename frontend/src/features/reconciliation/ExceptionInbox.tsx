@@ -54,7 +54,7 @@ export function ExceptionInbox({
           ))}
         </div>
         <button type="button" className="btn" disabled={busy} onClick={onRunReconcile}>
-          Execute HTTP Reconcile
+          Reconcile payments
         </button>
       </div>
 

@@ -218,7 +218,7 @@ html, body {
 
 .page-title {
   margin: 0;
-  font-size: 32px;
+  font-size: 28px;
   line-height: 1.15;
   font-weight: 600;
   color: var(--text-primary);
@@ -255,7 +255,7 @@ html, body {
 }
 
 .hero-figure {
-  font-size: 42px;
+  font-size: 36px;
   line-height: 1.08;
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -601,7 +601,7 @@ table.mt-table tbody tr.selected { background: var(--row-selected); }
   min-width: 216px;
   transition: border-color 140ms ease;
 }
-.rf-node.selected { border-color: var(--accent-primary); box-shadow: 0 0 0 2px var(--accent-soft); }
+.rf-node.selected { border-color: var(--accent-primary); border-width: 1.5px; }
 .rf-handle { width: 6px !important; height: 6px !important; background: #a1a1aa !important; border: none !important; }
 
 /* Responsive Breakpoints */

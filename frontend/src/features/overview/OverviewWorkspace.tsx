@@ -69,7 +69,7 @@ export function OverviewWorkspace({
       <section className="hero-integrity" aria-label="Financial Integrity Summary">
         <div>
           <div style={{ fontSize: 13.5, color: "var(--text-muted)", fontWeight: 500 }}>
-            Authoritative Ledger Conservation
+            Ledger balance
           </div>
           <div className="hero-figure">
             {formattedHeroTotal}
@@ -87,7 +87,7 @@ export function OverviewWorkspace({
                     : "FAIL"
               }
             />
-            <span>Seed baseline: {formatCurrency(overview?.oracle?.seed_total)}</span>
+            <span>Opening balance: {formatCurrency(overview?.oracle?.seed_total)}</span>
             <span>·</span>
             <span>
               Audit chain:{" "}
@@ -161,13 +161,13 @@ export function OverviewWorkspace({
             </div>
           </div>
           <button type="button" className="drill-link" onClick={() => onNavigate("scoreboard")}>
-            Correctness Scoreboard →
+            Integrity checks →
           </button>
         </div>
 
         <div className="metrics-strip">
           <div className="metric-cell">
-            <div className="metric-label">Initial Seeded Money</div>
+            <div className="metric-label">Opening balance</div>
             <div className="metric-value"><AmountText minor={overview?.oracle?.seed_total} /></div>
           </div>
           <div className="metric-cell">
@@ -236,7 +236,7 @@ export function OverviewWorkspace({
           <div style={{ display: "grid", gap: 26 }}>
             <div>
               <div className="section-head">
-                <h2 className="section-title">Payment Lifecycle</h2>
+                <h2 className="section-title">Payment status</h2>
                 <button type="button" className="drill-link" onClick={() => onNavigate("payments")}>
                   Payments →
                 </button>
@@ -255,7 +255,7 @@ export function OverviewWorkspace({
               <div className="section-head">
                 <h2 className="section-title">Reconciliation Exceptions ({reviewCases.length})</h2>
                 <button type="button" className="drill-link" onClick={() => onNavigate("exceptions")}>
-                  Exception Inbox →
+                  Reconciliation cases →
                 </button>
               </div>
               {reviewCases.length === 0 ? (

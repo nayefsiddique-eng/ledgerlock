@@ -48,7 +48,7 @@ export const NAV_GROUPS: Array<{ group: NavGroupId; items: NavItemSpec[] }> = [
     group: "RECONCILIATION",
     items: [
       { id: "insights", label: "Insights", group: "RECONCILIATION", icon: GitCompareArrows },
-      { id: "exceptions", label: "Exception Inbox", group: "RECONCILIATION", icon: AlertTriangle },
+      { id: "exceptions", label: "Reconciliation cases", group: "RECONCILIATION", icon: AlertTriangle },
       { id: "recovery", label: "Recovery Workspace", group: "RECONCILIATION", icon: Wrench },
     ],
   },
@@ -72,7 +72,7 @@ export const NAV_GROUPS: Array<{ group: NavGroupId; items: NavItemSpec[] }> = [
   {
     group: "ANALYTICS",
     items: [
-      { id: "scoreboard", label: "Correctness Scoreboard", group: "ANALYTICS", icon: Activity },
+      { id: "scoreboard", label: "Integrity checks", group: "ANALYTICS", icon: Activity },
       { id: "benchmark", label: "Benchmark Results", group: "ANALYTICS", icon: BarChart3 },
       { id: "incidents", label: "Incident Reports", group: "ANALYTICS", icon: AlertTriangle },
     ],
@@ -122,7 +122,7 @@ export function Sidebar({
             <path d="M15 11.5V16" stroke="#A1A1AA" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
           <div>
-            <div className="sidebar-brand-name">LEDGERLOCK</div>
+            <div className="sidebar-brand-name">LedgerLock</div>
             <div className="sidebar-brand-sub">Settlement Operations</div>
           </div>
         </div>
@@ -148,9 +148,9 @@ export function Sidebar({
         </button>
       </div>
 
-      <div className="sandbox-indicator" title="Isolated simulation using fictional FNR minor units">
+      <div className="sandbox-indicator" title="Simulated ledger using fictional FNR minor units">
         <span className="sandbox-dot" />
-        <span>Isolated Simulation · FNR</span>
+        <span>Fictional currency · FNR</span>
       </div>
 
       <div
@@ -243,13 +243,6 @@ export function Sidebar({
         })
         )}
       </nav>
-
-      <div className="sidebar-footer">
-        <div>INVENTRA 2026 · Problem Statement 02</div>
-        <div style={{ fontSize: 11.5, color: "#71717a" }}>
-          Isolated Localhost Simulation
-        </div>
-      </div>
     </aside>
   );
 }

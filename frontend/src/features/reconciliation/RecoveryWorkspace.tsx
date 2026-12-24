@@ -79,7 +79,7 @@ export function RecoveryWorkspace({
             disabled={busy}
             onClick={onReconcile}
           >
-            Execute Reconcile
+            Reconcile payments
           </button>
         </div>
       </div>
