@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 
+test.beforeEach(async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+});
+
 test("Lost-reply story 5 consecutive times: 2 debits BEFORE retry, still 2 AFTER retry, and reconcile", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("tab", { name: "Customer" }).click();
@@ -199,4 +203,27 @@ test("3-engine benchmark, intentional review cases, and Payment Passport verific
   await expect(page.locator("body")).toContainText("N/A (no recovery)");
   await expect(page.locator("body")).toContainText("0 / 5");
   await page.screenshot({ path: "../evidence/screenshots/benchmark_results.png", fullPage: false });
+});
+
+test("Declining story reset dialog preserves existing manual payment", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Customer" }).click();
+  await page.getByTestId("story-reset-btn").click();
+  await expect(page.getByTestId("story-asha-balance")).toHaveText("1,000.00 FNR", { timeout: 15_000 });
+
+  await page.getByTestId("tab-manual-payment").click();
+  await page.getByRole("button", { name: /Review payment/i }).click();
+  await page.getByRole("button", { name: /Confirm & Pay/i }).click();
+  await expect(page.locator("body")).toContainText("985.00", { timeout: 15_000 });
+
+  // Override dialog handler to DISMISS on next confirm prompt
+  page.removeAllListeners("dialog");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByTestId("tab-run-story").click();
+  await page.getByTestId("story-btn-step-1").click();
+  await page.getByTestId("story-confirm-pay-1").click();
+
+  // Existing transaction & balance must remain untouched at 985.00 FNR (1 debit)
+  await expect(page.getByTestId("story-asha-balance")).toHaveText("985.00 FNR");
+  await expect(page.getByTestId("story-debit-count")).toHaveText("1");
 });

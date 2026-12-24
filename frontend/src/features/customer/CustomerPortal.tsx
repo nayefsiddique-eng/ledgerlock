@@ -200,8 +200,19 @@ export function CustomerPortal({
     }
   }
 
+  const hasExistingTx =
+    decisions.length > 0 ||
+    merchantRequests.merchant_a.length > 0 ||
+    merchantRequests.merchant_b.length > 0;
+
   async function resetStory() {
     if (inFlightRef.current) return;
+    if (
+      hasExistingTx &&
+      !window.confirm("Existing transactions are present. Reset demo volumes to seed balances?")
+    ) {
+      return;
+    }
     inFlightRef.current = true;
     try {
       await onRunAction(() => apiPost("/chaos/reset"), "Reset Demo");
@@ -219,6 +230,12 @@ export function CustomerPortal({
 
   async function runStoryPay1() {
     if (inFlightRef.current) return;
+    if (
+      hasExistingTx &&
+      !window.confirm("Existing transactions are present. Reset demo volumes before starting Step 1?")
+    ) {
+      return;
+    }
     inFlightRef.current = true;
     setStoryError(null);
     try {
