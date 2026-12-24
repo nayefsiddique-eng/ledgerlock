@@ -2,6 +2,17 @@ import React, { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import type { ReconciliationCase } from "../../types/ledger";
 import { StatusPill } from "../../components/feedback/StatusDot";
+import { CopyableId } from "../../components/feedback/CopyableId";
+import {
+  formatAccountName,
+  formatClassification,
+  formatCurrency,
+  formatMerchantName,
+  formatStatus,
+  formatTimestamp,
+  humanizeText,
+  shortId,
+} from "../../utils/formatters";
 
 export function ExceptionInbox({
   cases,
@@ -38,7 +49,7 @@ export function ExceptionInbox({
               className={`btn ${filter === f ? "" : "btn-secondary"}`}
               onClick={() => setFilter(f)}
             >
-              {f === "ALL" ? `All (${cases.length})` : f}
+              {f === "ALL" ? `All (${cases.length})` : formatStatus(f)}
             </button>
           ))}
         </div>
@@ -68,13 +79,13 @@ export function ExceptionInbox({
                   className={`clickable ${selected?.case_id === c.case_id ? "selected" : ""}`}
                   onClick={() => setSelectedId(c.case_id)}
                 >
-                  <td className="mono">{c.case_id}</td>
-                  <td className="mono">{c.priority || "MEDIUM"}</td>
-                  <td className="mono">{c.classification}</td>
-                  <td className="mono">{c.merchant_id || "—"}</td>
+                  <td><CopyableId value={c.case_id} display={shortId(c.case_id, 14)} /></td>
+                  <td>{c.priority ? formatStatus(c.priority) : "Medium"}</td>
+                  <td>{formatClassification(c.classification)}</td>
+                  <td>{c.merchant_id ? formatMerchantName(c.merchant_id) : "—"}</td>
                   <td><StatusPill status={c.status} /></td>
-                  <td className="mono">{c.acknowledged_by || "—"}</td>
-                  <td style={{ color: "var(--text-secondary)" }}>{c.reason}</td>
+                  <td>{c.acknowledged_by || "—"}</td>
+                  <td style={{ color: "var(--text-secondary)" }}>{humanizeText(c.reason)}</td>
                 </tr>
               ))}
               {filtered.length === 0 && (
@@ -93,9 +104,14 @@ export function ExceptionInbox({
         <div className="surface" style={{ display: "grid", gap: 16 }}>
           <div className="surface-header" style={{ marginBottom: 0 }}>
             <div>
-              <div className="surface-title mono">{selected.case_id}</div>
+              <div className="surface-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span>{formatClassification(selected.classification)}</span>
+                <CopyableId value={selected.case_id} display={shortId(selected.case_id, 16)} />
+              </div>
               <div className="page-subtitle">
-                {selected.resolution_rationale || "Human review is recorded separately and never mutates authoritative ledger balances."}
+                {selected.resolution_rationale
+                  ? humanizeText(selected.resolution_rationale)
+                  : "Human review is recorded separately and never mutates authoritative ledger balances."}
               </div>
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -111,24 +127,78 @@ export function ExceptionInbox({
             </div>
           </div>
 
-          <div className="split-50">
-            <div>
-              <div className="metric-label" style={{ marginBottom: 6 }}>Expected (Authoritative Processor)</div>
-              <pre className="code-block">{JSON.stringify(selected.expected, null, 2)}</pre>
+          {(() => {
+            const exp = (selected.expected || {}) as Record<string, any>;
+            const obs = (selected.observed || {}) as Record<string, any>;
+            const keys = Array.from(new Set([...Object.keys(exp), ...Object.keys(obs)]));
+            const formatVal = (k: string, v: any) => {
+              if (v === undefined || v === null || v === "") return "Missing";
+              if (k === "status") return formatStatus(String(v));
+              if (k === "amount" && typeof v === "number") return formatCurrency(v);
+              if (k === "payer_id" || k === "payee_id") return formatAccountName(String(v));
+              if (k === "merchant_id" || k === "origin_merchant") return formatMerchantName(String(v));
+              if (k === "canonical_op_id" || k === "merchant_req_id") return <CopyableId value={String(v)} display={shortId(String(v))} />;
+              return typeof v === "object" ? JSON.stringify(v) : String(v);
+            };
+            return (
+              <div className="table-wrap" style={{ border: "1px solid var(--border-default)", borderRadius: "var(--radius-sm)" }}>
+                <table className="mt-table">
+                  <thead>
+                    <tr>
+                      <th>Field</th>
+                      <th>Expected (Authoritative Processor)</th>
+                      <th>Observed Evidence</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {keys.map((k) => {
+                      const eVal = formatVal(k, exp[k]);
+                      const oVal = formatVal(k, obs[k]);
+                      const differs = JSON.stringify(exp[k]) !== JSON.stringify(obs[k]);
+                      return (
+                        <tr key={k} style={differs ? { background: "rgba(217, 119, 6, 0.06)" } : undefined}>
+                          <td style={{ fontWeight: 600 }}>{k.replace(/_/g, " ")}</td>
+                          <td style={{ color: "var(--text-primary)" }}>{eVal}</td>
+                          <td style={{ color: differs ? "var(--status-warn)" : "var(--text-secondary)", fontWeight: differs ? 600 : 400 }}>
+                            {oVal}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {keys.length === 0 && (
+                      <tr>
+                        <td colSpan={3} style={{ textAlign: "center", color: "var(--text-muted)" }}>No structured fields recorded.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
+
+          <details>
+            <summary style={{ cursor: "pointer", fontSize: 12.5, color: "var(--text-secondary)" }}>
+              Technical Evidence (Raw JSON)
+            </summary>
+            <div className="split-50" style={{ marginTop: 10 }}>
+              <div>
+                <div className="metric-label" style={{ marginBottom: 6 }}>Expected (Authoritative Processor)</div>
+                <pre className="code-block">{JSON.stringify(selected.expected, null, 2)}</pre>
+              </div>
+              <div>
+                <div className="metric-label" style={{ marginBottom: 6 }}>Observed Evidence</div>
+                <pre className="code-block">{JSON.stringify(selected.observed, null, 2)}</pre>
+              </div>
             </div>
-            <div>
-              <div className="metric-label" style={{ marginBottom: 6 }}>Observed Evidence</div>
-              <pre className="code-block">{JSON.stringify(selected.observed, null, 2)}</pre>
-            </div>
-          </div>
+          </details>
 
           <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 14 }}>
             <div className="surface-title" style={{ marginBottom: 8 }}>Operator Investigation Notes &amp; Acknowledgement</div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
               <select value={priority} onChange={(e) => setPriority(e.target.value)}>
-                <option value="HIGH">HIGH Priority</option>
-                <option value="MEDIUM">MEDIUM Priority</option>
-                <option value="LOW">LOW Priority</option>
+                <option value="HIGH">High priority</option>
+                <option value="MEDIUM">Medium priority</option>
+                <option value="LOW">Low priority</option>
               </select>
               <input
                 className="input"
@@ -168,8 +238,8 @@ export function ExceptionInbox({
               <div style={{ display: "grid", gap: 6 }}>
                 {selected.notes!.map((n, i) => (
                   <div key={i} style={{ padding: "8px 10px", background: "var(--surface-tint)", borderRadius: "var(--radius-sm)", fontSize: 13 }}>
-                    <span className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                      {n.timestamp} · {n.operator}:
+                    <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+                      {formatTimestamp(n.timestamp)} · {n.operator}:
                     </span>{" "}
                     <span>{n.note}</span>
                   </div>

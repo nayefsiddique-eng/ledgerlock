@@ -3,6 +3,14 @@ import { Download } from "lucide-react";
 import { apiGet } from "../../services/api";
 import type { DecisionRecord, MerchantRequest } from "../../types/ledger";
 import { AmountText, StatusPill } from "../../components/feedback/StatusDot";
+import { CopyableId } from "../../components/feedback/CopyableId";
+import {
+  formatAccountName,
+  formatErrorMessage,
+  formatMerchantName,
+  formatTimestamp,
+  shortId,
+} from "../../utils/formatters";
 
 interface MerchantPortalPayload {
   merchant_id: string;
@@ -54,6 +62,7 @@ export function MerchantPortal({
   const confirmedReqs = reqs.filter((r) => r.status === "CONFIRMED");
   const pendingValue = pendingReqs.reduce((a, b) => a + b.amount, 0);
   const settledValue = confirmedReqs.reduce((a, b) => a + b.amount, 0);
+  const activeOutboxCount = outbox.filter((o) => o.status !== "DELIVERED" && o.status !== "FAILED_PERMANENT").length;
 
   const discrepancies = reqs.filter((r) => {
     if (!data?.authoritative_available || !data?.processor_decisions) return false;
@@ -62,9 +71,12 @@ export function MerchantPortal({
     return dec.status !== r.status || dec.payload_hash !== r.payload_hash;
   });
 
+  const storeName = data?.health?.db_path
+    ? String(data.health.db_path).split(/[\\/]/).pop()
+    : "Unavailable";
+
   return (
     <div style={{ display: "grid", gap: 26 }}>
-      {/* Merchant Switcher + Local vs Authoritative Summary */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
         <div style={{ display: "flex", gap: 8 }}>
           <button
@@ -101,33 +113,39 @@ export function MerchantPortal({
       <section className="hero-integrity">
         <div>
           <div style={{ fontSize: 13.5, color: "var(--text-muted)", fontWeight: 500 }}>
-            Local Confirmed Volume ({merchantId}) · <span className="mono">LOCAL_PROJECTION</span>
+            Local Confirmed Volume ({formatMerchantName(merchantId)}) · Local projection
           </div>
           <div className="hero-figure">
-            {(settledValue / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            <span className="hero-unit">FNR</span>
+            {data ? (
+              <>
+                {(settledValue / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <span className="hero-unit">FNR</span>
+              </>
+            ) : (
+              "Unavailable"
+            )}
           </div>
           <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
-            Store: <span className="mono">{data?.health?.db_path ?? "UNAVAILABLE"}</span> · PID{" "}
-            <span className="mono">{data?.health?.pid ?? "—"}</span> · Processor Authority:{" "}
-            <strong>{data?.authoritative_available ? "CONNECTED" : "UNAVAILABLE"}</strong>
+            Store: <span className="mono">{storeName}</span> · PID{" "}
+            <span className="mono">{data?.health?.pid ?? "—"}</span> · Processor authority:{" "}
+            <strong>{data?.authoritative_available ? "Connected" : "Unavailable"}</strong>
           </div>
         </div>
 
         <div className="hero-kpis">
           <div className="hero-kpi">
-            <div className="hero-kpi-label">Pending Settlement (Local)</div>
-            <div className="hero-kpi-value"><AmountText minor={pendingValue} /></div>
+            <div className="hero-kpi-label">Pending Payment Value</div>
+            <div className="hero-kpi-value"><AmountText minor={data ? pendingValue : null} /></div>
             <div className="hero-kpi-sub">{pendingReqs.length} pending request(s)</div>
           </div>
           <div className="hero-kpi">
-            <div className="hero-kpi-label">Durable Outbox Queue</div>
-            <div className="hero-kpi-value">{outbox.filter((o) => o.status !== "DELIVERED").length}</div>
+            <div className="hero-kpi-label">Queued Outbox Messages</div>
+            <div className="hero-kpi-value">{data ? activeOutboxCount : "Unavailable"}</div>
             <div className="hero-kpi-sub">{outbox.length} total outbox records</div>
           </div>
           <div className="hero-kpi">
-            <div className="hero-kpi-label">Processor Discrepancies</div>
-            <div className="hero-kpi-value">{data?.authoritative_available ? discrepancies.length : "UNKNOWN"}</div>
+            <div className="hero-kpi-label">Processor Mismatches</div>
+            <div className="hero-kpi-value">{data?.authoritative_available ? discrepancies.length : "Unknown"}</div>
             <div className="hero-kpi-sub">
               {data?.authoritative_available ? "Compared over HTTP" : "Processor unreachable"}
             </div>
@@ -135,13 +153,12 @@ export function MerchantPortal({
         </div>
       </section>
 
-      {/* Local Transaction History vs Authoritative Processor */}
       <section className="section-block" style={{ paddingTop: 4 }}>
         <div className="section-head">
           <div>
-            <h2 className="section-title">Local Transactions vs Authoritative Processor</h2>
+            <h2 className="section-title">Local Records vs Authoritative Processor</h2>
             <div className="section-desc">
-              Each row separates local merchant projection state from authoritative processor state
+              Each row separates local merchant projection state from the processor&apos;s authoritative decision
             </div>
           </div>
         </div>
@@ -150,12 +167,12 @@ export function MerchantPortal({
             <table className="mt-table">
               <thead>
                 <tr>
-                  <th>Local Req ID</th>
+                  <th>Request ID</th>
                   <th>Payer → Payee</th>
-                  <th>Idempotency Key</th>
+                  <th>Request Key</th>
                   <th style={{ textAlign: "right" }}>Amount</th>
-                  <th>Local State</th>
-                  <th>Authoritative State</th>
+                  <th>Local Status</th>
+                  <th>Processor Status</th>
                   <th>Receipt</th>
                 </tr>
               </thead>
@@ -167,18 +184,18 @@ export function MerchantPortal({
                   const diverges = authDec && (authDec.status !== r.status || authDec.payload_hash !== r.payload_hash);
                   return (
                     <tr key={r.merchant_req_id} className={diverges ? "selected" : ""}>
-                      <td className="mono">{r.merchant_req_id}</td>
-                      <td className="mono">{r.payer_id} → {r.payee_id}</td>
+                      <td><CopyableId value={r.merchant_req_id} display={shortId(r.merchant_req_id, 18)} /></td>
+                      <td>{formatAccountName(r.payer_id)} → {formatAccountName(r.payee_id)}</td>
                       <td className="mono">{r.idempotency_key}</td>
                       <td style={{ textAlign: "right" }}><AmountText minor={r.amount} /></td>
                       <td><StatusPill status={r.status} /></td>
                       <td>
                         {!data?.authoritative_available ? (
-                          <span style={{ color: "var(--text-muted)" }}>UNAVAILABLE</span>
+                          <StatusPill status="UNAVAILABLE" />
                         ) : authDec ? (
                           <StatusPill status={authDec.status} />
                         ) : (
-                          <span style={{ color: "var(--text-muted)" }}>NOT_RECEIVED</span>
+                          <span style={{ color: "var(--text-muted)" }}>Not yet received</span>
                         )}
                       </td>
                       <td>
@@ -201,7 +218,7 @@ export function MerchantPortal({
                 {reqs.length === 0 && (
                   <tr>
                     <td colSpan={7} style={{ textAlign: "center", color: "var(--text-muted)", padding: 20 }}>
-                      No local requests recorded on {merchantId}.
+                      No local requests recorded on {formatMerchantName(merchantId)}.
                     </td>
                   </tr>
                 )}
@@ -211,12 +228,11 @@ export function MerchantPortal({
         </div>
       </section>
 
-      {/* Durable Outbox */}
       <section className="section-block">
         <div className="section-head">
           <div>
-            <h2 className="section-title">Durable Outbox &amp; Retry Schedule ({merchantId})</h2>
-            <div className="section-desc">Persisted SQLite WAL outbox entries surviving partitions and restarts</div>
+            <h2 className="section-title">Durable Outbox &amp; Retry Schedule ({formatMerchantName(merchantId)})</h2>
+            <div className="section-desc">Persisted outbox entries surviving disconnects and process restarts</div>
           </div>
         </div>
         <div className="surface-flush">
@@ -225,22 +241,22 @@ export function MerchantPortal({
               <thead>
                 <tr>
                   <th>Outbox ID</th>
-                  <th>Local Req ID</th>
-                  <th>Status</th>
+                  <th>Request ID</th>
+                  <th>Outbox Status</th>
                   <th style={{ textAlign: "right" }}>Attempts</th>
-                  <th>Next Retry (UTC)</th>
-                  <th>Last Error</th>
+                  <th>Next Retry</th>
+                  <th>Last Outcome</th>
                 </tr>
               </thead>
               <tbody>
                 {outbox.map((o) => (
                   <tr key={o.outbox_id}>
-                    <td className="mono">{o.outbox_id}</td>
-                    <td className="mono">{o.merchant_req_id}</td>
+                    <td className="mono">{shortId(o.outbox_id, 14)}</td>
+                    <td className="mono">{shortId(o.merchant_req_id, 18)}</td>
                     <td><StatusPill status={o.status} /></td>
                     <td className="num" style={{ textAlign: "right" }}>{o.attempts}</td>
-                    <td className="mono">{o.next_retry_at}</td>
-                    <td style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>{o.last_error || "—"}</td>
+                    <td>{formatTimestamp(o.next_retry_at)}</td>
+                    <td style={{ color: "var(--text-secondary)", fontSize: 13 }}>{formatErrorMessage(o.last_error)}</td>
                   </tr>
                 ))}
                 {outbox.length === 0 && (

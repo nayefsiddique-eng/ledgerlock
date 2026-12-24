@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import type { AuditEvent, AuditVerification } from "../../types/ledger";
 import { MetricsStrip } from "../../components/charts/MetricsStrip";
 import { StatusPill } from "../../components/feedback/StatusDot";
+import { CopyableId } from "../../components/feedback/CopyableId";
+import { formatEventName, formatTimestamp, shortId } from "../../utils/formatters";
 
 export function AuditEvidenceView({
   auditEvents,
@@ -26,13 +28,13 @@ export function AuditEvidenceView({
             sub: auditVerification.reason || "Hash chain & checkpoint consistent",
           },
           {
-            label: "Chain Consistency",
-            value: auditVerification.chain_consistent === false ? "BROKEN" : "INTACT",
-            sub: "SHA-256 prev_hash -> event_hash linkage",
+            label: "Chain consistency",
+            value: auditVerification.chain_consistent === false ? "Broken" : "Intact",
+            sub: "SHA-256 hash linkage",
           },
           {
-            label: "Completeness Checkpoint",
-            value: auditVerification.completeness_verified === false ? "TRUNCATED" : "VERIFIED",
+            label: "Completeness checkpoint",
+            value: auditVerification.completeness_verified === false ? "Truncated" : "Verified",
             sub: `Checked ${auditVerification.checked_count ?? auditEvents.length} events`,
           },
           {
@@ -89,10 +91,10 @@ export function AuditEvidenceView({
               {[...auditEvents].reverse().map((ev) => (
                 <tr key={ev.sequence}>
                   <td className="num" style={{ fontWeight: 600 }}>#{ev.sequence}</td>
-                  <td className="mono">{ev.timestamp}</td>
-                  <td className="mono">{ev.event_type}</td>
-                  <td className="mono">{ev.entity_id}</td>
-                  <td className="mono" style={{ fontSize: 11.5 }}>{ev.event_hash.slice(0, 20)}…</td>
+                  <td>{formatTimestamp(ev.timestamp)}</td>
+                  <td>{formatEventName(ev.event_type)}</td>
+                  <td><CopyableId value={ev.entity_id} display={shortId(ev.entity_id, 14)} /></td>
+                  <td><CopyableId value={ev.event_hash} display={shortId(ev.event_hash, 18)} /></td>
                 </tr>
               ))}
             </tbody>

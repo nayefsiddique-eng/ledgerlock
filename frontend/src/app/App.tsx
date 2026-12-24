@@ -79,6 +79,14 @@ export default function App() {
     merchantRequests.merchant_b.filter((r) => r.status === "PENDING").length;
   const reviewCount = cases.filter((c) => c.status === "REVIEW_REQUIRED").length;
 
+  const headerStatus = loading && !overview
+    ? "LOADING"
+    : overview?.oracle?.passed
+      ? "PASSED"
+      : overview
+        ? "FAIL"
+        : "UNAVAILABLE";
+
   return (
     <div className="app-shell">
       <Sidebar
@@ -102,12 +110,12 @@ export default function App() {
           }
           subtitle={
             mode === "CUSTOMER"
-              ? "CUSTOMER · Fictional Currency (FNR minor units)"
+              ? "Simulated customer checkout · Fictional currency (FNR)"
               : mode === "MERCHANT"
-                ? "MERCHANT · Independent Local Outbox & Authoritative Matches"
-                : `${activeNav.group} · Fictional Currency (FNR minor units)`
+                ? "Independent merchant outbox queues and authoritative matches"
+                : `${activeNav.group.charAt(0) + activeNav.group.slice(1).toLowerCase()} · Fictional currency (FNR)`
           }
-          leftSlot={<StatusPill status={overview?.oracle?.passed ? "PASSED" : "FAIL"} />}
+          leftSlot={<StatusPill status={headerStatus} />}
           onRefresh={refreshAll}
           busy={busy}
         />
@@ -148,6 +156,7 @@ export default function App() {
                   blastRadius={blastRadius}
                   decisions={decisions}
                   cases={cases}
+                  merchantRequests={merchantRequests}
                   onNavigate={setWs}
                   onSelectOp={(id) => void loadOpEvidence(id)}
                   onSelectAccount={setSelectedAccount}

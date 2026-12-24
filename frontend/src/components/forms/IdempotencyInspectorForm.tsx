@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import type { JournalEntry } from "../../types/ledger";
 import { AmountText, StatusPill } from "../feedback/StatusDot";
+import { formatAccountName, formatCurrency, formatEntryType, formatMerchantName } from "../../utils/formatters";
 
 interface ProbeResult {
   attempt: string;
@@ -87,7 +88,7 @@ export function IdempotencyInspectorForm({
         <div>
           <div className="surface-title">Idempotency Collision Inspector</div>
           <div className="page-subtitle">
-            Submit identical retries across merchants or conflicting payloads using the same `(payer_id, idempotency_key)`
+            Submit identical retries across merchants or conflicting payloads using the same payer and idempotency key
           </div>
         </div>
         <button
@@ -106,21 +107,21 @@ export function IdempotencyInspectorForm({
         <div>
           <div className="metric-label">Payer</div>
           <select value={payer} onChange={(e) => setPayer(e.target.value)} style={{ width: "100%" }}>
-            <option value="acc_alice">acc_alice</option>
-            <option value="acc_bob">acc_bob</option>
-            <option value="acc_carol">acc_carol</option>
+            <option value="acc_alice">Alice</option>
+            <option value="acc_bob">Bob</option>
+            <option value="acc_carol">Carol</option>
           </select>
         </div>
         <div>
           <div className="metric-label">Payee</div>
           <select value={payee} onChange={(e) => setPayee(e.target.value)} style={{ width: "100%" }}>
-            <option value="acc_merch_a">acc_merch_a</option>
-            <option value="acc_merch_b">acc_merch_b</option>
-            <option value="acc_bob">acc_bob</option>
+            <option value="acc_merch_a">Merchant A</option>
+            <option value="acc_merch_b">Merchant B</option>
+            <option value="acc_bob">Bob</option>
           </select>
         </div>
         <div>
-          <div className="metric-label">Amount (Minor)</div>
+          <div className="metric-label">Amount ({formatCurrency(amount)})</div>
           <input
             className="input"
             type="number"
@@ -185,7 +186,7 @@ export function IdempotencyInspectorForm({
                 {probes.map((p, idx) => (
                   <tr key={idx}>
                     <td>{p.attempt}</td>
-                    <td className="mono">{p.merchant}</td>
+                    <td>{formatMerchantName(p.merchant)}</td>
                     <td style={{ textAlign: "right" }}><AmountText minor={p.amount} /></td>
                     <td className="mono">{p.http_status}</td>
                     <td><StatusPill status={p.outcome} /></td>
@@ -215,8 +216,8 @@ export function IdempotencyInspectorForm({
                 ) : (
                   matchingJournal.map((j) => (
                     <tr key={j.entry_id}>
-                      <td className="mono">{j.account_id}</td>
-                      <td className="mono">{j.entry_type}</td>
+                      <td>{formatAccountName(j.account_id)}</td>
+                      <td>{formatEntryType(j.entry_type)}</td>
                       <td style={{ textAlign: "right" }}><AmountText minor={j.delta} showSign /></td>
                     </tr>
                   ))

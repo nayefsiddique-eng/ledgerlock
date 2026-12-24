@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import type { DecisionRecord, WorkspaceId } from "../../types/ledger";
 import { ALL_NAV_ITEMS } from "./Sidebar";
 import { formatMinor } from "../feedback/StatusDot";
+import { formatAccountName, shortId } from "../../utils/formatters";
 
 export function CommandPalette({
   open,
@@ -86,8 +87,8 @@ export function CommandPalette({
                     onClose();
                   }}
                 >
-                  <span className="mono" style={{ fontSize: 12 }}>
-                    {d.canonical_op_id.slice(0, 14)}… · {d.payer_id} → {d.payee_id}
+                  <span style={{ fontSize: 12.5 }}>
+                    <span className="mono">{shortId(d.canonical_op_id)}</span> · {formatAccountName(d.payer_id)} → {formatAccountName(d.payee_id)}
                   </span>
                   <span className="num" style={{ fontSize: 12, color: "var(--text-muted)" }}>
                     {formatMinor(d.amount)}

@@ -8,6 +8,8 @@ import type {
 } from "../../types/ledger";
 import { MetricsStrip } from "../../components/charts/MetricsStrip";
 import { AmountText, StatusPill } from "../../components/feedback/StatusDot";
+import { CopyableId } from "../../components/feedback/CopyableId";
+import { formatClassification, formatMerchantName, humanizeText, shortId } from "../../utils/formatters";
 
 export function ReconciliationInsights({
   cases,
@@ -78,12 +80,12 @@ export function ReconciliationInsights({
             ),
           },
           {
-            label: "Awaiting Settlement Value",
-            value: <AmountText minor={blastRadius?.queued_pending_value_minor ?? 0} />,
+            label: "Awaiting settlement value",
+            value: blastRadius ? <AmountText minor={blastRadius.queued_pending_value_minor} /> : "Unavailable",
             sub: "In-flight / partitioned only (not loss)",
           },
           {
-            label: "Human Review Required",
+            label: "Human review required",
             value: cases.filter((c) => c.status === "REVIEW_REQUIRED").length,
             sub: `${cases.filter((c) => c.status === "AUTO_RESOLVED").length} auto-resolved safely`,
           },
@@ -115,7 +117,7 @@ export function ReconciliationInsights({
                 const pct = n.count === 0 ? 100 : Math.round(((n.count - n.pending) / n.count) * 100);
                 return (
                   <tr key={n.node}>
-                    <td className="mono" style={{ fontWeight: 600 }}>{n.node}</td>
+                    <td style={{ fontWeight: 600 }}>{formatMerchantName(n.node)}</td>
                     <td style={{ color: "var(--text-secondary)" }}>{n.role}</td>
                     <td className="num" style={{ textAlign: "right" }}>{n.count}</td>
                     <td style={{ textAlign: "right" }}><AmountText minor={n.pendingValue} /></td>
@@ -148,11 +150,11 @@ export function ReconciliationInsights({
             <tbody>
               {cases.map((c) => (
                 <tr key={c.case_id}>
-                  <td className="mono">{c.case_id}</td>
-                  <td className="mono">{c.classification}</td>
-                  <td className="mono">{c.merchant_id || "—"}</td>
+                  <td><CopyableId value={c.case_id} display={shortId(c.case_id, 14)} /></td>
+                  <td>{formatClassification(c.classification)}</td>
+                  <td>{c.merchant_id ? formatMerchantName(c.merchant_id) : "—"}</td>
                   <td><StatusPill status={c.status} /></td>
-                  <td style={{ color: "var(--text-secondary)" }}>{c.resolution_rationale || c.reason}</td>
+                  <td style={{ color: "var(--text-secondary)" }}>{humanizeText(c.resolution_rationale || c.reason)}</td>
                 </tr>
               ))}
               {cases.length === 0 && (

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { apiPost } from "../../services/api";
+import { formatCurrency } from "../../utils/formatters";
 
 export function FaultControlsView({
   runAction,
@@ -35,31 +36,31 @@ export function FaultControlsView({
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10, marginBottom: 12 }}>
             <div>
-              <div className="metric-label">Merchant Node</div>
+              <div className="metric-label">Merchant node</div>
               <select value={merchant} onChange={(e) => setMerchant(e.target.value)} style={{ width: "100%" }}>
-                <option value="merchant_a">merchant_a (:8101)</option>
-                <option value="merchant_b">merchant_b (:8102)</option>
+                <option value="merchant_a">Merchant A (:8101)</option>
+                <option value="merchant_b">Merchant B (:8102)</option>
               </select>
             </div>
             <div>
-              <div className="metric-label">Amount (Minor Units)</div>
+              <div className="metric-label">Amount ({formatCurrency(amount)})</div>
               <input className="input" type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} style={{ width: "100%" }} />
             </div>
             <div>
-              <div className="metric-label">Payer Account</div>
+              <div className="metric-label">Payer account</div>
               <select value={payer} onChange={(e) => setPayer(e.target.value)} style={{ width: "100%" }}>
-                <option value="acc_alice">acc_alice</option>
-                <option value="acc_bob">acc_bob</option>
-                <option value="acc_carol">acc_carol</option>
-                <option value="acc_unknown_ghost">acc_unknown_ghost (400 terminal)</option>
+                <option value="acc_alice">Alice</option>
+                <option value="acc_bob">Bob</option>
+                <option value="acc_carol">Carol</option>
+                <option value="acc_unknown_ghost">Unknown account (terminal decline)</option>
               </select>
             </div>
             <div>
-              <div className="metric-label">Payee Account</div>
+              <div className="metric-label">Payee account</div>
               <select value={payee} onChange={(e) => setPayee(e.target.value)} style={{ width: "100%" }}>
-                <option value="acc_bob">acc_bob</option>
-                <option value="acc_merch_a">acc_merch_a</option>
-                <option value="acc_merch_b">acc_merch_b</option>
+                <option value="acc_bob">Bob</option>
+                <option value="acc_merch_a">Merchant A</option>
+                <option value="acc_merch_b">Merchant B</option>
               </select>
             </div>
           </div>
@@ -116,33 +117,33 @@ export function FaultControlsView({
               type="button"
               className="btn btn-secondary"
               disabled={busy}
-              onClick={() => exec(() => apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: true } }), "Partition A Send")}
+              onClick={() => exec(() => apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: true } }), "Disconnect Merchant A send")}
             >
-              Partition A Send
+              Disconnect Merchant A send
             </button>
             <button
               type="button"
               className="btn btn-secondary"
               disabled={busy}
-              onClick={() => exec(() => apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: false } }), "Reconnect A Send")}
+              onClick={() => exec(() => apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: false } }), "Reconnect Merchant A send")}
             >
-              Reconnect A Send
+              Reconnect Merchant A send
             </button>
             <button
               type="button"
               className="btn btn-secondary"
               disabled={busy}
-              onClick={() => exec(() => apiPost("/chaos/faults", { target: "merchant_a", fault: { drop_next_ack: true } }), "Arm Drop Next ACK")}
+              onClick={() => exec(() => apiPost("/chaos/faults", { target: "merchant_a", fault: { drop_next_ack: true } }), "Drop next confirmation")}
             >
-              Arm Drop Next ACK
+              Drop next confirmation
             </button>
             <button
               type="button"
               className="btn btn-secondary"
               disabled={busy}
-              onClick={() => exec(() => apiPost("/chaos/retry-outbox?merchant=merchant_a"), "Retry Outbox A")}
+              onClick={() => exec(() => apiPost("/chaos/retry-outbox?merchant=merchant_a"), "Retry Merchant A outbox")}
             >
-              Retry Outbox A
+              Retry Merchant A outbox
             </button>
             <button
               type="button"
@@ -156,11 +157,11 @@ export function FaultControlsView({
                       observed: { amount: 99999, status: "CONFIRMED" },
                       reason: "Manual contradiction probe",
                     }),
-                  "Stage Contradiction"
+                  "Stage contradictory observation"
                 )
               }
             >
-              Stage Contradiction
+              Stage contradictory observation
             </button>
             <button
               type="button"
@@ -168,11 +169,11 @@ export function FaultControlsView({
               disabled={busy}
               onClick={() => {
                 if (window.confirm("Reset ONLY dedicated LEDGERLOCK demo SQLite volumes to seed balances?")) {
-                  void exec(() => apiPost("/chaos/reset"), "Reset Demo Volumes");
+                  void exec(() => apiPost("/chaos/reset"), "Reset demo volumes");
                 }
               }}
             >
-              Reset Demo Volumes
+              Reset demo volumes
             </button>
           </div>
 

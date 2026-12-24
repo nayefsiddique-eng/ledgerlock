@@ -1,12 +1,20 @@
 import React, { useState } from "react";
 import { Download } from "lucide-react";
 import type { DecisionRecord, MerchantRequest, OverviewData } from "../../types/ledger";
-import { AmountText, StatusPill, formatMinor } from "../../components/feedback/StatusDot";
+import { AmountText, StatusPill } from "../../components/feedback/StatusDot";
+import { CopyableId } from "../../components/feedback/CopyableId";
+import {
+  formatAccountName,
+  formatCurrency,
+  formatErrorMessage,
+  formatMerchantName,
+  shortId,
+} from "../../utils/formatters";
 
 const PAYERS = ["acc_alice", "acc_bob", "acc_carol"];
 const MERCHANTS = [
-  { id: "merchant_a", label: "Merchant A (:8101)", payee: "acc_merch_a" },
-  { id: "merchant_b", label: "Merchant B (:8102)", payee: "acc_merch_b" },
+  { id: "merchant_a", label: "Merchant A", payee: "acc_merch_a" },
+  { id: "merchant_b", label: "Merchant B", payee: "acc_merch_b" },
 ];
 
 export function CustomerPortal({
@@ -28,6 +36,7 @@ export function CustomerPortal({
   const [merchantId, setMerchantId] = useState("merchant_a");
   const [amount, setAmount] = useState(1500);
   const [activeKey, setActiveKey] = useState(() => `cust-${Date.now().toString().slice(-6)}`);
+  const [reviewing, setReviewing] = useState(false);
   const [lastSubmission, setLastSubmission] = useState<{
     merchant: string;
     http_status: number;
@@ -55,8 +64,7 @@ export function CustomerPortal({
   const effectiveStatus = trackedAuth?.status || trackedReq?.status || null;
 
   async function submitNew(useExistingKey: boolean) {
-    const key = useExistingKey && trackedReq ? trackedReq.idempotency_key : `cust-${Date.now().toString().slice(-6)}`;
-    if (!useExistingKey) setActiveKey(key);
+    const key = useExistingKey && trackedReq ? trackedReq.idempotency_key : activeKey;
     const res = await onSubmitPayment({
       merchant: merchantId,
       payer_id: payer,
@@ -64,12 +72,19 @@ export function CustomerPortal({
       amount,
       idempotency_key: key,
     });
+    setReviewing(false);
     if (res) {
       setLastSubmission(res);
+      if (!useExistingKey) {
+        setActiveKey(`cust-${Date.now().toString().slice(-6)}`);
+      }
     }
   }
 
   async function triggerReversal(dec: DecisionRecord) {
+    if (!window.confirm(`Request a controlled reversal of ${formatCurrency(dec.amount)} for ${formatAccountName(dec.payer_id)}?`)) {
+      return;
+    }
     await onSubmitPayment({
       merchant: dec.origin_merchant,
       payer_id: dec.payer_id,
@@ -83,19 +98,15 @@ export function CustomerPortal({
 
   const lifecycleSteps = [
     { key: "INITIATED", label: "Initiated", reached: Boolean(trackedReq) },
-    { key: "LOCAL", label: "Locally Accepted", reached: Boolean(trackedReq) },
-    {
-      key: "AWAITING",
-      label: "Awaiting Authoritative Confirmation",
-      reached: Boolean(trackedReq),
-    },
+    { key: "LOCAL", label: "Locally accepted", reached: Boolean(trackedReq) },
+    { key: "AWAITING", label: "Awaiting confirmation", reached: Boolean(trackedReq) },
     {
       key: "TERMINAL",
       label:
         effectiveStatus === "REVERSED"
           ? "Reversed"
           : effectiveStatus === "FAILED"
-            ? "Failed"
+            ? "Declined"
             : "Confirmed",
       reached: effectiveStatus === "CONFIRMED" || effectiveStatus === "FAILED" || effectiveStatus === "REVERSED",
     },
@@ -103,11 +114,10 @@ export function CustomerPortal({
 
   return (
     <div style={{ display: "grid", gap: 28 }}>
-      {/* Customer Hero Balance & Payment Form */}
       <section className="hero-integrity">
         <div>
           <div style={{ fontSize: 13.5, color: "var(--text-muted)", fontWeight: 500 }}>
-            Available Authoritative Balance ({payer})
+            Available balance for {formatAccountName(payer)}
           </div>
           <div className="hero-figure">
             {procOnline && payerAcc ? (
@@ -119,79 +129,107 @@ export function CustomerPortal({
                 <span className="hero-unit">FNR</span>
               </>
             ) : (
-              "UNAVAILABLE"
+              "Unavailable"
             )}
           </div>
           <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
             {procOnline
-              ? "Authoritative processor ledger connected · Fictional FNR minor units"
+              ? "Connected to authoritative processor ledger · Fictional simulation currency (FNR)"
               : "Processor ledger is currently unreachable — balances cannot be authoritatively confirmed."}
           </div>
         </div>
 
-        <div className="surface" style={{ minWidth: 420, flex: "1 1 420px", maxWidth: 580 }}>
+        <div className="surface" style={{ minWidth: 340, flex: "1 1 420px", maxWidth: 580 }}>
           <div className="surface-header">
-            <div className="surface-title">Make a Payment</div>
-            <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>Key: {activeKey}</span>
+            <div className="surface-title">New Payment</div>
+            <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>Request key: {activeKey}</span>
           </div>
+
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, marginBottom: 14 }}>
             <div>
-              <div className="metric-label">Payer</div>
-              <select value={payer} onChange={(e) => setPayer(e.target.value)} style={{ width: "100%" }}>
+              <div className="metric-label">From account</div>
+              <select value={payer} onChange={(e) => setPayer(e.target.value)} style={{ width: "100%" }} disabled={reviewing}>
                 {PAYERS.map((p) => (
-                  <option key={p} value={p}>{p}</option>
+                  <option key={p} value={p}>{formatAccountName(p)}</option>
                 ))}
               </select>
             </div>
             <div>
-              <div className="metric-label">Merchant</div>
-              <select value={merchantId} onChange={(e) => setMerchantId(e.target.value)} style={{ width: "100%" }}>
+              <div className="metric-label">Pay to</div>
+              <select value={merchantId} onChange={(e) => setMerchantId(e.target.value)} style={{ width: "100%" }} disabled={reviewing}>
                 {MERCHANTS.map((m) => (
                   <option key={m.id} value={m.id}>{m.label}</option>
                 ))}
               </select>
             </div>
             <div>
-              <div className="metric-label">Amount (Minor)</div>
+              <div className="metric-label">Amount (minor units)</div>
               <input
                 className="input"
                 type="number"
                 min={1}
                 value={amount}
+                disabled={reviewing}
                 onChange={(e) => setAmount(Number(e.target.value))}
                 style={{ width: "100%" }}
               />
             </div>
           </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button type="button" className="btn" disabled={busy} onClick={() => void submitNew(false)}>
-              Pay {formatMinor(amount)}
-            </button>
-            {trackedReq && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy}
-                onClick={() => void submitNew(true)}
-                title="Retries using the exact original idempotency key so you are never charged twice"
-              >
-                Retry Same Identity ({trackedReq.idempotency_key})
+
+          {reviewing ? (
+            <div
+              style={{
+                padding: "12px 14px",
+                background: "var(--surface-tint)",
+                border: "1px solid var(--border-default)",
+                borderRadius: "var(--radius-sm)",
+                display: "grid",
+                gap: 10,
+              }}
+            >
+              <div style={{ fontSize: 13.5, fontWeight: 500 }}>
+                Review payment: <strong>{formatAccountName(payer)}</strong> → <strong>{merchInfo.label}</strong> for{" "}
+                <strong>{formatCurrency(amount)}</strong>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" className="btn" disabled={busy} onClick={() => void submitNew(false)}>
+                  Confirm &amp; Pay {formatCurrency(amount)}
+                </button>
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setReviewing(false)}>
+                  Edit details
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button type="button" className="btn" disabled={busy || amount <= 0} onClick={() => setReviewing(true)}>
+                Review payment ({formatCurrency(amount)})
               </button>
-            )}
-          </div>
+              {trackedReq && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={() => void submitNew(true)}
+                  title="Retries using the exact original request identity so you are never charged twice"
+                >
+                  Retry using original identity
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
-      {/* Honest Lifecycle Tracker & Receipt */}
       {trackedReq && (
         <section className="section-block" style={{ paddingTop: 4 }}>
           <div className="split-60-40">
             <div className="surface">
               <div className="surface-header">
                 <div>
-                  <div className="surface-title">Payment Lifecycle Tracker</div>
-                  <div className="mono" style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                    Request {trackedReq.merchant_req_id} · Op {trackedReq.canonical_op_id}
+                  <div className="surface-title">Payment Status Tracker</div>
+                  <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 2 }}>
+                    Request <CopyableId value={trackedReq.merchant_req_id} display={shortId(trackedReq.merchant_req_id, 18)} />
                   </div>
                 </div>
                 <StatusPill status={effectiveStatus || "PENDING"} />
@@ -212,8 +250,25 @@ export function CustomerPortal({
                 >
                   <strong>Your payment is awaiting confirmation. Its final settlement status is currently unknown.</strong>
                   <div style={{ marginTop: 4 }}>
-                    We have not created a second payment. If you retry, use the original idempotency identity so your account is never debited twice.
+                    We have not initiated a new payment. If you retry, it reuses your original request identity so your balance cannot be debited twice.
                   </div>
+                </div>
+              )}
+
+              {effectiveStatus === "FAILED" && trackedReq.decline_reason && (
+                <div
+                  role="status"
+                  style={{
+                    padding: "10px 14px",
+                    background: "var(--crimson-soft)",
+                    border: "1px solid var(--crimson-border)",
+                    color: "var(--crimson)",
+                    borderRadius: "var(--radius-sm)",
+                    marginBottom: 16,
+                    fontSize: 13.5,
+                  }}
+                >
+                  {formatErrorMessage(trackedReq.decline_reason)}
                 </div>
               )}
 
@@ -228,8 +283,8 @@ export function CustomerPortal({
                       background: st.reached ? "var(--accent-soft)" : "var(--surface-tint)",
                     }}
                   >
-                    <div className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Step {idx + 1}</div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>{st.label}</div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Step {idx + 1}</div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>{st.label}</div>
                   </div>
                 ))}
               </div>
@@ -237,7 +292,7 @@ export function CustomerPortal({
 
             <div className="surface">
               <div className="surface-header">
-                <div className="surface-title">Verifiable Payment Receipt</div>
+                <div className="surface-title">Payment Receipt</div>
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -263,20 +318,18 @@ export function CustomerPortal({
                     <td style={{ textAlign: "right", fontWeight: 600 }}><AmountText minor={trackedReq.amount} /></td>
                   </tr>
                   <tr>
-                    <td style={{ color: "var(--text-muted)" }}>Idempotency Key</td>
-                    <td className="mono" style={{ textAlign: "right" }}>{trackedReq.idempotency_key}</td>
+                    <td style={{ color: "var(--text-muted)" }}>Request identity</td>
+                    <td style={{ textAlign: "right" }}><CopyableId value={trackedReq.idempotency_key} /></td>
                   </tr>
                   <tr>
-                    <td style={{ color: "var(--text-muted)" }}>Authoritative State</td>
+                    <td style={{ color: "var(--text-muted)" }}>Authoritative state</td>
                     <td style={{ textAlign: "right" }}>
-                      {trackedAuth ? <StatusPill status={trackedAuth.status} /> : "UNAVAILABLE / AWAITING"}
+                      {trackedAuth ? <StatusPill status={trackedAuth.status} /> : "Awaiting confirmation"}
                     </td>
                   </tr>
                   <tr>
-                    <td style={{ color: "var(--text-muted)" }}>Payload Digest</td>
-                    <td className="mono" style={{ textAlign: "right", fontSize: 11.5 }}>
-                      {trackedReq.payload_hash.slice(0, 18)}…
-                    </td>
+                    <td style={{ color: "var(--text-muted)" }}>Operation digest</td>
+                    <td style={{ textAlign: "right" }}><CopyableId value={trackedReq.payload_hash} display={shortId(trackedReq.payload_hash, 14)} /></td>
                   </tr>
                 </tbody>
               </table>
@@ -288,7 +341,7 @@ export function CustomerPortal({
                     disabled={busy}
                     onClick={() => void triggerReversal(trackedAuth)}
                   >
-                    Request Controlled Reversal
+                    Request controlled reversal
                   </button>
                 </div>
               )}
@@ -297,12 +350,11 @@ export function CustomerPortal({
         </section>
       )}
 
-      {/* Previous Payments */}
       <section className="section-block">
         <div className="section-head">
           <div>
-            <h2 className="section-title">Your Payment History ({payer})</h2>
-            <div className="section-desc">Local merchant submissions matched against authoritative processor status</div>
+            <h2 className="section-title">Previous Payments ({formatAccountName(payer)})</h2>
+            <div className="section-desc">Local merchant records paired with authoritative processor settlement status</div>
           </div>
         </div>
         <div className="surface-flush">
@@ -310,13 +362,12 @@ export function CustomerPortal({
             <table className="mt-table">
               <thead>
                 <tr>
-                  <th>Request ID</th>
                   <th>Merchant</th>
                   <th>Payee</th>
-                  <th>Idempotency Key</th>
+                  <th>Request Key</th>
                   <th style={{ textAlign: "right" }}>Amount</th>
                   <th>Local Status</th>
-                  <th>Authoritative</th>
+                  <th>Processor Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -324,9 +375,8 @@ export function CustomerPortal({
                   const auth = decisions.find((d) => d.canonical_op_id === r.canonical_op_id);
                   return (
                     <tr key={r.merchant_req_id}>
-                      <td className="mono">{r.merchant_req_id}</td>
-                      <td className="mono">{r.node}</td>
-                      <td className="mono">{r.payee_id}</td>
+                      <td>{formatMerchantName(r.node)}</td>
+                      <td>{formatAccountName(r.payee_id)}</td>
                       <td className="mono">{r.idempotency_key}</td>
                       <td style={{ textAlign: "right" }}><AmountText minor={r.amount} /></td>
                       <td><StatusPill status={r.status} /></td>
@@ -336,8 +386,8 @@ export function CustomerPortal({
                 })}
                 {allLocalReqs.length === 0 && (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: "center", color: "var(--text-muted)", padding: 20 }}>
-                      No payments submitted for {payer} yet.
+                    <td colSpan={6} style={{ textAlign: "center", color: "var(--text-muted)", padding: 20 }}>
+                      No payments submitted for {formatAccountName(payer)} yet.
                     </td>
                   </tr>
                 )}

@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { apiPost } from "../../services/api";
 import { MetricsStrip } from "../../components/charts/MetricsStrip";
 import { AmountText, StatusPill } from "../../components/feedback/StatusDot";
+import { CopyableId } from "../../components/feedback/CopyableId";
+import { formatAccountName, formatCurrency, formatErrorMessage, formatMerchantName, shortId } from "../../utils/formatters";
 
 export function ConcurrencyLabView({
   runAction,
@@ -59,16 +61,16 @@ export function ConcurrencyLabView({
           <div>
             <div className="metric-label">Payer</div>
             <select value={payer} onChange={(e) => setPayer(e.target.value)} style={{ width: "100%" }}>
-              <option value="acc_bob">acc_bob</option>
-              <option value="acc_alice">acc_alice</option>
-              <option value="acc_carol">acc_carol</option>
+              <option value="acc_bob">Bob</option>
+              <option value="acc_alice">Alice</option>
+              <option value="acc_carol">Carol</option>
             </select>
           </div>
           <div>
             <div className="metric-label">Payee</div>
             <select value={payee} onChange={(e) => setPayee(e.target.value)} style={{ width: "100%" }}>
-              <option value="acc_merch_a">acc_merch_a</option>
-              <option value="acc_merch_b">acc_merch_b</option>
+              <option value="acc_merch_a">Merchant A</option>
+              <option value="acc_merch_b">Merchant B</option>
             </select>
           </div>
           <div>
@@ -76,7 +78,7 @@ export function ConcurrencyLabView({
             <input className="input" type="number" min={1} max={25} value={count} onChange={(e) => setCount(Number(e.target.value))} style={{ width: "100%" }} />
           </div>
           <div>
-            <div className="metric-label">Amount Each (Minor)</div>
+            <div className="metric-label">Amount Each ({formatCurrency(amount)})</div>
             <input className="input" type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} style={{ width: "100%" }} />
           </div>
         </div>
@@ -161,12 +163,16 @@ export function ConcurrencyLabView({
                   {result.outcomes.map((o: any) => (
                     <tr key={o.index}>
                       <td className="num">{o.index + 1}</td>
-                      <td className="mono">{o.merchant}</td>
-                      <td className="mono">{o.idempotency_key}</td>
+                      <td>{formatMerchantName(o.merchant)}</td>
+                      <td><CopyableId value={o.idempotency_key} display={shortId(o.idempotency_key, 18)} /></td>
                       <td className="mono">{o.http_status}</td>
                       <td><StatusPill status={o.response?.status || "ERROR"} /></td>
                       <td style={{ color: "var(--text-secondary)", fontSize: 12.5 }}>
-                        {o.response?.decline_reason || o.response?.canonical_op_id || o.response?.detail || "—"}
+                        {o.response?.decline_reason
+                          ? formatErrorMessage(o.response.decline_reason)
+                          : o.response?.canonical_op_id
+                            ? shortId(o.response.canonical_op_id)
+                            : o.response?.detail || "—"}
                       </td>
                     </tr>
                   ))}

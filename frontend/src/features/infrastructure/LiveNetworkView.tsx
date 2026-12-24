@@ -2,6 +2,7 @@ import React from "react";
 import type { BlastRadiusData, OverviewData, TopologyData } from "../../types/ledger";
 import { TopologyFlow } from "./TopologyFlow";
 import { AmountText, StatusPill } from "../../components/feedback/StatusDot";
+import { formatMerchantName } from "../../utils/formatters";
 
 export function LiveNetworkView({
   overview,
@@ -19,10 +20,10 @@ export function LiveNetworkView({
           <div>
             <div className="surface-title">Distributed Settlement Topology</div>
             <div className="page-subtitle">
-              Click any node to inspect its localhost port, OS PID, and isolated SQLite WAL database path
+              Click any node to inspect its local port, process ID, and isolated SQLite WAL store
             </div>
           </div>
-          <StatusPill status={overview?.oracle?.passed ? "PASSED" : "FAIL"} />
+          <StatusPill status={overview ? (overview.oracle.passed ? "PASSED" : "FAIL") : "LOADING"} />
         </div>
         <TopologyFlow overview={overview} topology={topology} />
       </div>
@@ -43,7 +44,7 @@ export function LiveNetworkView({
             <tbody>
               {(topology?.links || []).map((l) => (
                 <tr key={l.source}>
-                  <td className="mono">{l.source} → {l.target}</td>
+                  <td style={{ fontWeight: 500 }}>{formatMerchantName(l.source)} → {formatMerchantName(l.target)}</td>
                   <td><StatusPill status={l.send_partitioned ? "PARTITIONED" : "ONLINE"} /></td>
                   <td><StatusPill status={l.receive_partitioned ? "PARTITIONED" : "ONLINE"} /></td>
                 </tr>
@@ -69,12 +70,12 @@ export function LiveNetworkView({
                 const aff = blastRadius?.affected_nodes?.find((n) => n.node === m);
                 return (
                   <tr key={m}>
-                    <td className="mono">{m}</td>
+                    <td style={{ fontWeight: 500 }}>{formatMerchantName(m)}</td>
                     <td className="num" style={{ textAlign: "right" }}>
-                      {overview?.outbox_backlog?.[m] ?? 0}
+                      {overview?.outbox_backlog ? overview.outbox_backlog[m] : "Unavailable"}
                     </td>
                     <td style={{ textAlign: "right" }}>
-                      <AmountText minor={aff?.pending_value_minor ?? 0} />
+                      {aff ? <AmountText minor={aff.pending_value_minor} /> : blastRadius ? <AmountText minor={0} /> : "Unavailable"}
                     </td>
                   </tr>
                 );

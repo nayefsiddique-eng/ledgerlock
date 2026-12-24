@@ -1,6 +1,7 @@
 import React from "react";
 import type { OverviewData, TopologyData } from "../../types/ledger";
 import { StatusPill } from "../../components/feedback/StatusDot";
+import { formatMerchantName } from "../../utils/formatters";
 
 export function NodeHealthView({
   overview,
@@ -29,22 +30,25 @@ export function NodeHealthView({
               </tr>
             </thead>
             <tbody>
-              {nodes.map((n) => (
-                <tr key={n.id}>
-                  <td className="mono" style={{ fontWeight: 600 }}>{n.label}</td>
-                  <td className="mono">{n.url}</td>
-                  <td><StatusPill status={n.online ? "ONLINE" : "OFFLINE"} /></td>
-                  <td className="mono">{n.health?.pid ?? "—"}</td>
-                  <td className="mono">{n.health?.db_path ?? "—"}</td>
-                  <td className="num">
-                    {n.id === "merchant_a"
-                      ? overview?.outbox_backlog?.merchant_a ?? "—"
-                      : n.id === "merchant_b"
-                        ? overview?.outbox_backlog?.merchant_b ?? "—"
-                        : "N/A"}
-                  </td>
-                </tr>
-              ))}
+              {nodes.map((n) => {
+                const storeFile = n.health?.db_path ? n.health.db_path.split(/[/\\]/).pop() : "—";
+                return (
+                  <tr key={n.id}>
+                    <td style={{ fontWeight: 600 }}>{formatMerchantName(n.id)}</td>
+                    <td className="mono">{n.url}</td>
+                    <td><StatusPill status={n.online ? "ONLINE" : "OFFLINE"} /></td>
+                    <td className="mono">{n.health?.pid ?? "—"}</td>
+                    <td className="mono">{storeFile}</td>
+                    <td className="num">
+                      {n.id === "merchant_a"
+                        ? overview?.outbox_backlog?.merchant_a ?? "Unavailable"
+                        : n.id === "merchant_b"
+                          ? overview?.outbox_backlog?.merchant_b ?? "Unavailable"
+                          : "N/A"}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

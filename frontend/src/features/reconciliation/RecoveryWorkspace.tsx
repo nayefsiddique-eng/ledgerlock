@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import type { DecisionRecord, MerchantRequest } from "../../types/ledger";
 import { AmountText, StatusPill, formatMinor } from "../../components/feedback/StatusDot";
 import { DifferencePill } from "../../components/feedback/DifferencePill";
+import { CopyableId } from "../../components/feedback/CopyableId";
+import { formatMerchantName, formatStatus, shortId } from "../../utils/formatters";
 
 export function RecoveryWorkspace({
   decisions,
@@ -48,10 +50,10 @@ export function RecoveryWorkspace({
       <div className="surface" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <DifferencePill
-            label="Selection Difference"
+            label="Selection difference"
             value={
-              statusDiff
-                ? `${selObs?.status} → ${selAuth?.status} (${formatMinor(diffMinor)})`
+              statusDiff && selObs && selAuth
+                ? `${formatStatus(selObs.status)} → ${formatStatus(selAuth.status)} (${formatMinor(diffMinor)})`
                 : formatMinor(diffMinor)
             }
           />
@@ -118,8 +120,8 @@ export function RecoveryWorkspace({
                       setSelectedAuthId(r.canonical_op_id);
                     }}
                   >
-                    <td className="mono">{r.node}</td>
-                    <td className="mono">{r.canonical_op_id.slice(0, 12)}…</td>
+                    <td style={{ fontWeight: 500 }}>{formatMerchantName(r.node)}</td>
+                    <td><CopyableId value={r.canonical_op_id} display={shortId(r.canonical_op_id)} /></td>
                     <td style={{ textAlign: "right" }}><AmountText minor={r.amount} /></td>
                     <td><StatusPill status={r.status} /></td>
                   </tr>
@@ -158,8 +160,8 @@ export function RecoveryWorkspace({
                     className={`clickable ${selAuth?.canonical_op_id === d.canonical_op_id ? "selected" : ""}`}
                     onClick={() => setSelectedAuthId(d.canonical_op_id)}
                   >
-                    <td className="mono">{d.origin_merchant}</td>
-                    <td className="mono">{d.canonical_op_id.slice(0, 12)}…</td>
+                    <td style={{ fontWeight: 500 }}>{formatMerchantName(d.origin_merchant)}</td>
+                    <td><CopyableId value={d.canonical_op_id} display={shortId(d.canonical_op_id)} /></td>
                     <td style={{ textAlign: "right" }}><AmountText minor={d.amount} /></td>
                     <td><StatusPill status={d.status} /></td>
                   </tr>

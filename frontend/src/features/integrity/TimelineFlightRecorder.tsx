@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import type { DecisionRecord, TimelineData } from "../../types/ledger";
 import { StatusPill, formatMinor } from "../../components/feedback/StatusDot";
+import { formatAccountName, formatEventName, formatMerchantName, formatTimestamp, shortId } from "../../utils/formatters";
 
 export function TimelineFlightRecorder({
   decisions,
@@ -36,7 +37,7 @@ export function TimelineFlightRecorder({
           >
             {decisions.map((d) => (
               <option key={d.canonical_op_id} value={d.canonical_op_id}>
-                {d.canonical_op_id} ({d.payer_id} → {d.payee_id}, {formatMinor(d.amount)})
+                {shortId(d.canonical_op_id)} ({formatAccountName(d.payer_id)} → {formatAccountName(d.payee_id)}, {formatMinor(d.amount)})
               </option>
             ))}
           </select>
@@ -86,8 +87,8 @@ export function TimelineFlightRecorder({
                     alignItems: "start",
                   }}
                 >
-                  <div className="mono" style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", paddingTop: 4 }}>
-                    {lane}
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-secondary)", paddingTop: 4 }}>
+                    {formatMerchantName(lane)}
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                     {laneEvents.length === 0 ? (
@@ -110,12 +111,12 @@ export function TimelineFlightRecorder({
                             }}
                           >
                             <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
-                              <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>{ev.event_type}</span>
+                              <span style={{ fontSize: 12, fontWeight: 600 }}>{formatEventName(ev.event_type)}</span>
                               <StatusPill status={ev.status} />
                             </div>
-                            <div className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
-                              {ev.timestamp} · {ev.timestamp_kind}
-                              {ev.inferred_causal_link ? " · INFERRED_CAUSAL_LINK" : ""}
+                            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                              {formatTimestamp(ev.timestamp)} · {ev.timestamp_kind === "OBSERVED" ? "Observed" : "Inferred"}
+                              {ev.inferred_causal_link ? " · Inferred causal link" : ""}
                             </div>
                           </button>
                         );
@@ -126,10 +127,12 @@ export function TimelineFlightRecorder({
               );
             })}
 
-            <div style={{ marginTop: 14 }}>
-              <div className="metric-label" style={{ marginBottom: 6 }}>Selected Span Payload</div>
-              <pre className="code-block">{JSON.stringify(events[safeIdx], null, 2)}</pre>
-            </div>
+            <details style={{ marginTop: 14 }}>
+              <summary style={{ cursor: "pointer", fontSize: 12.5, color: "var(--text-secondary)" }}>
+                Selected Span Technical Payload (JSON)
+              </summary>
+              <pre className="code-block" style={{ marginTop: 8 }}>{JSON.stringify(events[safeIdx], null, 2)}</pre>
+            </details>
           </div>
         ) : (
           <div style={{ color: "var(--text-muted)", padding: "16px 0" }}>

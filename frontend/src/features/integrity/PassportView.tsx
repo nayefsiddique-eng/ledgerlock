@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import { apiPost } from "../../services/api";
 import type { DecisionRecord } from "../../types/ledger";
 import { StatusPill, formatMinor } from "../../components/feedback/StatusDot";
+import { formatAccountName, shortId } from "../../utils/formatters";
 
 export function PassportView({
   decisions,
@@ -61,7 +62,7 @@ export function PassportView({
             >
               {decisions.map((d) => (
                 <option key={d.canonical_op_id} value={d.canonical_op_id}>
-                  {d.canonical_op_id} ({d.payer_id} → {d.payee_id}, {formatMinor(d.amount)})
+                  {shortId(d.canonical_op_id)} ({formatAccountName(d.payer_id)} → {formatAccountName(d.payee_id)}, {formatMinor(d.amount)})
                 </option>
               ))}
             </select>
@@ -93,10 +94,10 @@ export function PassportView({
             fontSize: 13.5,
           }}
         >
-          <strong>Trust Boundary &amp; Verification Limitation:</strong>{" "}
+          <strong>Trust boundary &amp; verification limitation:</strong>{" "}
           Offline verification (<code>python scripts/verify_passport.py &lt;passport.json&gt;</code>) and the local verifier above prove{" "}
-          <strong>internal hash &amp; accounting consistency</strong> (<code>INTERNAL_CONSISTENCY_ONLY</code>) across the exported
-          bundle. They do not provide external third-party notarization or Byzantine fault tolerance if an attacker controls all local storage.
+          <strong>internal hash &amp; accounting consistency</strong> across the exported bundle. They do not provide external third-party
+          notarization or Byzantine fault tolerance if an attacker controls all local storage.
         </div>
 
         {(origCheck || tamperCheck) && (
@@ -110,7 +111,7 @@ export function PassportView({
             </div>
             <div className="surface" style={{ background: "var(--canvas-bg)" }}>
               <div className="surface-header">
-                <span className="surface-title">Deliberately Altered Copy (+100 minor)</span>
+                <span className="surface-title">Deliberately Altered Copy (+{formatMinor(100)})</span>
                 <StatusPill status={tamperCheck?.valid ? "VALID" : "FAIL"} />
               </div>
               <pre className="code-block">{JSON.stringify(tamperCheck, null, 2)}</pre>

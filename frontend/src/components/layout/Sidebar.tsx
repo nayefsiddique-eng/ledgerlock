@@ -114,9 +114,17 @@ export function Sidebar({
   return (
     <aside className="sidebar" aria-label="Primary Navigation">
       <div className="sidebar-brand">
-        <div>
-          <div className="sidebar-brand-name">LEDGERLOCK</div>
-          <div className="sidebar-brand-sub">Settlement Operations</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="21" height="21" rx="4" stroke="#6366F1" strokeWidth="1.5" fill="#202024" />
+            <path d="M7 8.5V15.5H12.5" stroke="#F4F4F5" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+            <rect x="13" y="7.5" width="4" height="4" rx="1" fill="#6366F1" />
+            <path d="M15 11.5V16" stroke="#A1A1AA" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+          <div>
+            <div className="sidebar-brand-name">LEDGERLOCK</div>
+            <div className="sidebar-brand-sub">Settlement Operations</div>
+          </div>
         </div>
         <button
           type="button"
@@ -237,9 +245,9 @@ export function Sidebar({
       </nav>
 
       <div className="sidebar-footer">
-        <div>INVENTRA 2026 · PS-02</div>
-        <div className="mono" style={{ fontSize: 11, color: "#71717a" }}>
-          Localhost Cluster
+        <div>INVENTRA 2026 · Problem Statement 02</div>
+        <div style={{ fontSize: 11.5, color: "#71717a" }}>
+          Isolated Localhost Simulation
         </div>
       </div>
     </aside>

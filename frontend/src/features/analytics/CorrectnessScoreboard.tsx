@@ -2,6 +2,7 @@ import React from "react";
 import type { BlastRadiusData, MerchantRequest, OverviewData } from "../../types/ledger";
 import { MetricsStrip } from "../../components/charts/MetricsStrip";
 import { AmountText, StatusPill } from "../../components/feedback/StatusDot";
+import { formatCurrency } from "../../utils/formatters";
 
 export function CorrectnessScoreboard({
   overview,
@@ -24,40 +25,50 @@ export function CorrectnessScoreboard({
 
   const invariants = [
     {
-      id: "INV-1 / INV-2",
-      name: "Account-Level Exactness & Journal Balance",
-      status: oracle?.passed && !inv2Acc ? "PASSED" : "FAIL",
-      evidence: `Stored=${oracle?.stored_total ?? "—"} · Oracle=${oracle?.oracle_total ?? "—"} · Journal=${oracle?.journal_derived_total ?? "—"}`,
+      id: "Account Exactness",
+      name: "Account-level exactness & journal balance",
+      status: !oracle ? "LOADING" : oracle.passed && !inv2Acc ? "PASSED" : "FAIL",
+      evidence: oracle
+        ? `Stored ${formatCurrency(oracle.stored_total)} · Oracle ${formatCurrency(oracle.oracle_total)} · Journal ${formatCurrency(oracle.journal_derived_total)}`
+        : "Checking processor balances...",
     },
     {
-      id: "INV-3 (Conservation)",
-      name: "Global Money Conservation & Zero Negative Balances",
-      status: oracle?.passed && negBalances === 0 ? "PASSED" : "FAIL",
-      evidence: `Seed=${oracle?.seed_total ?? "—"} · Negative Accounts=${negBalances}`,
+      id: "Conservation",
+      name: "Global money conservation & zero negative balances",
+      status: !oracle ? "LOADING" : oracle.passed && negBalances === 0 ? "PASSED" : "FAIL",
+      evidence: oracle ? `Seed ${formatCurrency(oracle.seed_total)} · Negative accounts: ${negBalances}` : "Checking conservation...",
     },
     {
-      id: "INV-4 (Idempotency)",
-      name: "Zero Duplicate Financial Effects per (payer_id, key)",
-      status: oracle?.passed && !inv4Dup ? "PASSED" : "FAIL",
-      evidence: `Confirmed=${oracle?.confirmed_payment_count ?? 0} · Reversals=${oracle?.confirmed_reversal_count ?? 0} · Declined=${oracle?.declined_count ?? 0}`,
+      id: "Idempotency",
+      name: "Zero duplicate financial effects per operation identity",
+      status: !oracle ? "LOADING" : oracle.passed && !inv4Dup ? "PASSED" : "FAIL",
+      evidence: oracle
+        ? `Confirmed: ${oracle.confirmed_payment_count} · Reversals: ${oracle.confirmed_reversal_count} · Declined: ${oracle.declined_count}`
+        : "Checking uniqueness...",
     },
     {
-      id: "INV-5 (Liveness)",
-      name: "Linked Compensations & No Silent Acceptance Loss",
+      id: "Liveness",
+      name: "Linked compensations & no silent acceptance loss",
       status: unresolvedPending === 0 ? "PASSED" : "PENDING",
-      evidence: `Unresolved Merchant PENDING=${unresolvedPending} (Uncertain value: ${blastRadius?.queued_pending_value_minor ?? 0} minor)`,
+      evidence: `Unresolved pending requests: ${unresolvedPending} (Awaiting settlement: ${
+        blastRadius ? formatCurrency(blastRadius.queued_pending_value_minor) : "Unavailable"
+      })`,
     },
     {
-      id: "INV-6 (Consistency)",
-      name: "Merchant Projections Match Authoritative Decisions",
-      status: oracle?.passed ? "PASSED" : "FAIL",
-      evidence: oracle?.violations?.length ? oracle.violations.join("; ") : "All terminal projections match processor evidence",
+      id: "Consistency",
+      name: "Merchant projections match authoritative decisions",
+      status: !oracle ? "LOADING" : oracle.passed ? "PASSED" : "FAIL",
+      evidence: !oracle
+        ? "Checking projections..."
+        : oracle.violations?.length
+          ? oracle.violations.join("; ")
+          : "All terminal projections match processor evidence",
     },
     {
-      id: "AUDIT-CHAIN",
-      name: "SHA-256 Hash Chain & Completeness Checkpoint",
+      id: "Audit Chain",
+      name: "SHA-256 hash chain & completeness checkpoint",
       status: audit?.valid ? "VALID" : "FAIL",
-      evidence: `Checked=${audit?.checked_count ?? 0} · Completeness=${audit?.completeness_verified !== false ? "VERIFIED" : "TRUNCATED"}`,
+      evidence: `Checked: ${audit?.checked_count ?? 0} · Completeness: ${audit?.completeness_verified !== false ? "Verified" : "Truncated"}`,
     },
   ];
 
@@ -66,22 +77,22 @@ export function CorrectnessScoreboard({
       <MetricsStrip
         items={[
           {
-            label: "Independent Oracle",
-            value: <StatusPill status={oracle?.passed ? "PASSED" : "FAIL"} />,
-            sub: `${oracle?.violations?.length ?? 0} violations detected`,
+            label: "Independent oracle",
+            value: <StatusPill status={!oracle ? "LOADING" : oracle.passed ? "PASSED" : "FAIL"} />,
+            sub: oracle ? `${oracle.violations?.length ?? 0} violations detected` : "Unavailable",
           },
           {
-            label: "Negative Balance Count",
-            value: negBalances,
-            sub: "SQLite CHECK(balance >= 0) + Oracle",
+            label: "Negative balance count",
+            value: overview ? negBalances : "Unavailable",
+            sub: "SQLite check constraint + oracle",
           },
           {
-            label: "Unresolved Accepted Ops",
+            label: "Unresolved accepted ops",
             value: unresolvedPending,
             sub: "Pending delivery or awaiting reconciliation",
           },
           {
-            label: "Audit Checkpoint",
+            label: "Audit checkpoint",
             value: <StatusPill status={audit?.valid ? "VALID" : "FAIL"} />,
             sub: `${audit?.checked_count ?? 0} events verified`,
           },
@@ -91,7 +102,7 @@ export function CorrectnessScoreboard({
       <div className="surface-flush">
         <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-default)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span className="surface-title">Live Correctness Monitor — Invariant Evidence</span>
-          <span className="page-subtitle">Seed Total: <AmountText minor={oracle?.seed_total} /></span>
+          <span className="page-subtitle">Seed total: <AmountText minor={oracle?.seed_total} /></span>
         </div>
         <div className="table-wrap">
           <table className="mt-table">
@@ -106,10 +117,10 @@ export function CorrectnessScoreboard({
             <tbody>
               {invariants.map((inv) => (
                 <tr key={inv.id}>
-                  <td className="mono" style={{ fontWeight: 600 }}>{inv.id}</td>
+                  <td style={{ fontWeight: 600 }}>{inv.id}</td>
                   <td>{inv.name}</td>
                   <td><StatusPill status={inv.status} /></td>
-                  <td className="mono" style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>{inv.evidence}</td>
+                  <td style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>{inv.evidence}</td>
                 </tr>
               ))}
             </tbody>

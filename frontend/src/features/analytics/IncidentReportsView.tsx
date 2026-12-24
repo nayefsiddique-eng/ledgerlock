@@ -3,6 +3,8 @@ import { Download } from "lucide-react";
 import type { BlastRadiusData, MerchantRequest, ReconciliationCase } from "../../types/ledger";
 import { MetricsStrip } from "../../components/charts/MetricsStrip";
 import { AmountText, StatusPill } from "../../components/feedback/StatusDot";
+import { CopyableId } from "../../components/feedback/CopyableId";
+import { formatMerchantName, formatStatus, shortId } from "../../utils/formatters";
 
 export function IncidentReportsView({
   blastRadius,
@@ -30,22 +32,22 @@ export function IncidentReportsView({
       <MetricsStrip
         items={[
           {
-            label: "Affected Nodes",
-            value: blastRadius?.affected_nodes?.length ?? 0,
+            label: "Affected nodes",
+            value: blastRadius ? blastRadius.affected_nodes.length : "Unavailable",
             sub: "Offline, partitioned, or holding pending outbox",
           },
           {
-            label: "Awaiting Settlement (Uncertain)",
-            value: <AmountText minor={blastRadius?.queued_pending_value_minor ?? 0} />,
+            label: "Awaiting settlement (uncertain)",
+            value: blastRadius ? <AmountText minor={blastRadius.queued_pending_value_minor} /> : "Unavailable",
             sub: `${pendingReqs.length} queued · Oldest age: ${oldestPendingSec}s`,
           },
           {
-            label: "Balance Discrepancy (Oracle)",
+            label: "Balance discrepancy (oracle)",
             value: <AmountText minor={blastRadius?.balance_discrepancy_minor} />,
-            sub: `Status: ${blastRadius?.discrepancy_status || "UNAVAILABLE"}`,
+            sub: `Status: ${formatStatus(blastRadius?.discrepancy_status || "UNAVAILABLE")}`,
           },
           {
-            label: "Unresolved Review Cases",
+            label: "Unresolved review cases",
             value: cases.filter((c) => c.status === "REVIEW_REQUIRED").length,
             sub: `${cases.filter((c) => c.status === "AUTO_RESOLVED").length} auto-resolved`,
           },
@@ -56,9 +58,14 @@ export function IncidentReportsView({
         <div className="surface-title" style={{ marginBottom: 8 }}>Causal Evidence Classification (Observed vs Inferred vs Unknown)</div>
         <div style={{ display: "grid", gap: 6, fontSize: 13.5, color: "var(--text-secondary)" }}>
           <div>
-            <strong>Confirmed Causes (Observed):</strong>{" "}
+            <strong>Confirmed causes (observed):</strong>{" "}
             {blastRadius?.affected_nodes?.length
-              ? blastRadius.affected_nodes.map((n) => `${n.node} (online=${n.online}, partition_send=${n.partition_send}, pending=${n.pending_count})`).join("; ")
+              ? blastRadius.affected_nodes
+                  .map(
+                    (n) =>
+                      `${formatMerchantName(n.node)} (${n.online ? "online" : "offline"}, send ${n.partition_send ? "disconnected" : "connected"}, ${n.pending_count} pending)`
+                  )
+                  .join("; ")
               : "All nodes online and reachable over HTTP."}
           </div>
           <div>
@@ -100,7 +107,7 @@ export function IncidentReportsView({
               ) : (
                 blastRadius!.affected_nodes.map((n) => (
                   <tr key={n.node}>
-                    <td className="mono">{n.node}</td>
+                    <td style={{ fontWeight: 500 }}>{formatMerchantName(n.node)}</td>
                     <td><StatusPill status={n.online ? (n.partition_send ? "PARTITIONED" : "ONLINE") : "OFFLINE"} /></td>
                     <td className="num" style={{ textAlign: "right" }}>{n.pending_count}</td>
                     <td style={{ textAlign: "right" }}><AmountText minor={n.pending_value_minor} /></td>
@@ -134,8 +141,8 @@ export function IncidentReportsView({
               ) : (
                 pendingReqs.map((r) => (
                   <tr key={r.merchant_req_id}>
-                    <td className="mono">{r.node}</td>
-                    <td className="mono">{r.canonical_op_id.slice(0, 12)}…</td>
+                    <td style={{ fontWeight: 500 }}>{formatMerchantName(r.node)}</td>
+                    <td><CopyableId value={r.canonical_op_id} display={shortId(r.canonical_op_id)} /></td>
                     <td style={{ textAlign: "right" }}><AmountText minor={r.amount} /></td>
                     <td><StatusPill status={r.status} /></td>
                   </tr>

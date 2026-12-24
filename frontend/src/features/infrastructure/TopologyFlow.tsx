@@ -12,6 +12,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { Database, GitCompareArrows, Server, ShieldCheck } from "lucide-react";
 import type { OverviewData, TopologyData } from "../../types/ledger";
+import { StatusPill } from "../../components/feedback/StatusDot";
 
 interface ServiceNodeData {
   [key: string]: unknown;
@@ -22,6 +23,7 @@ interface ServiceNodeData {
   pid?: number;
   dbName: string;
   pendingOutbox?: number;
+  decisionsCount?: number;
   partitioned?: boolean;
   kind: "merchant" | "processor" | "reconciler";
 }
@@ -33,6 +35,11 @@ function ServiceNode({ data, selected }: NodeProps<Node<ServiceNodeData>>) {
       : data.kind === "reconciler"
         ? GitCompareArrows
         : Server;
+  const stateLabel = !data.online
+    ? "Offline"
+    : data.partitioned
+      ? "Disconnected"
+      : "Online";
   const dotColor = !data.online
     ? "var(--crimson)"
     : data.partitioned
@@ -42,34 +49,39 @@ function ServiceNode({ data, selected }: NodeProps<Node<ServiceNodeData>>) {
   return (
     <div className={`rf-node ${selected ? "selected" : ""}`}>
       <Handle type="target" position={Position.Left} className="rf-handle" />
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 5 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 5 }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13, color: "var(--text-primary)" }}>
           <Icon size={14} strokeWidth={1.75} style={{ color: "var(--accent-primary)" }} />
           {data.label}
         </span>
-        <span style={{ width: 8, height: 8, borderRadius: "50%", background: dotColor }} />
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, color: "var(--text-secondary)" }}>
+          <span style={{ width: 7, height: 7, borderRadius: "50%", background: dotColor }} />
+          {stateLabel}
+        </span>
       </div>
       <div className="mono" style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "var(--text-secondary)" }}>
         <span>:{data.port}</span>
         <span>{data.pid ? `PID ${data.pid}` : "Gateway"}</span>
       </div>
       <div
-        className="mono"
         style={{
           display: "flex",
           justifyContent: "space-between",
-          fontSize: 11,
+          fontSize: 11.5,
           color: "var(--text-muted)",
           marginTop: 6,
           paddingTop: 6,
           borderTop: "1px solid var(--border-subtle)",
         }}
       >
-        <span>{data.dbName}</span>
+        <span className="mono">{data.dbName}</span>
         {typeof data.pendingOutbox === "number" && (
-          <span style={{ color: data.pendingOutbox > 0 ? "var(--amber)" : "var(--text-muted)" }}>
-            q:{data.pendingOutbox}
+          <span style={{ color: data.pendingOutbox > 0 ? "var(--amber)" : "var(--text-muted)", fontWeight: data.pendingOutbox > 0 ? 600 : 400 }}>
+            Outbox: {data.pendingOutbox}
           </span>
+        )}
+        {typeof data.decisionsCount === "number" && (
+          <span>Committed: {data.decisionsCount}</span>
         )}
       </div>
       <Handle type="source" position={Position.Right} className="rf-handle" />
@@ -105,6 +117,8 @@ export function TopologyFlow({
   const maOnline = Boolean(overview?.nodes?.merchant_a?.online);
   const mbOnline = Boolean(overview?.nodes?.merchant_b?.online);
   const pOnline = Boolean(overview?.nodes?.processor?.online);
+  const outboxA = overview?.outbox_backlog?.merchant_a;
+  const outboxB = overview?.outbox_backlog?.merchant_b;
 
   const nodes: Node<ServiceNodeData>[] = useMemo(
     () => [
@@ -119,7 +133,7 @@ export function TopologyFlow({
           online: maOnline,
           pid: overview?.nodes?.merchant_a?.data?.pid,
           dbName: "merchant_a.db",
-          pendingOutbox: overview?.outbox_backlog?.merchant_a ?? 0,
+          pendingOutbox: outboxA ?? undefined,
           partitioned: Boolean(linkA?.send_partitioned || linkA?.receive_partitioned),
           kind: "merchant",
         },
@@ -135,7 +149,7 @@ export function TopologyFlow({
           online: mbOnline,
           pid: overview?.nodes?.merchant_b?.data?.pid,
           dbName: "merchant_b.db",
-          pendingOutbox: overview?.outbox_backlog?.merchant_b ?? 0,
+          pendingOutbox: outboxB ?? undefined,
           partitioned: Boolean(linkB?.send_partitioned || linkB?.receive_partitioned),
           kind: "merchant",
         },
@@ -143,21 +157,22 @@ export function TopologyFlow({
       {
         id: "processor",
         type: "service",
-        position: { x: 270, y: 78 },
+        position: { x: 300, y: 78 },
         data: {
           id: "processor",
           label: "Processor Ledger",
           port: "8100",
           online: pOnline,
           pid: overview?.nodes?.processor?.data?.pid,
-          dbName: "processor.db (WAL)",
+          dbName: "processor.db",
+          decisionsCount: overview?.decision_counts?.total,
           kind: "processor",
         },
       },
       {
         id: "reconciler",
         type: "service",
-        position: { x: 530, y: 78 },
+        position: { x: 615, y: 78 },
         data: {
           id: "reconciler",
           label: "HTTP Reconciler",
@@ -168,55 +183,65 @@ export function TopologyFlow({
         },
       },
     ],
-    [overview, linkA, linkB, maOnline, mbOnline, pOnline]
+    [overview, linkA, linkB, maOnline, mbOnline, pOnline, outboxA, outboxB]
   );
 
   const edges: Edge[] = useMemo(() => {
     const aPart = Boolean(linkA?.send_partitioned || linkA?.receive_partitioned);
     const bPart = Boolean(linkB?.send_partitioned || linkB?.receive_partitioned);
+    const aHasQueue = typeof outboxA === "number" && outboxA > 0;
+    const bHasQueue = typeof outboxB === "number" && outboxB > 0;
+
     return [
       {
         id: "e-ma-proc",
         source: "merchant_a",
         target: "processor",
-        animated: maOnline && pOnline && !aPart,
-        label: aPart ? "PARTITION" : "Outbox",
+        animated: maOnline && pOnline && !aPart && aHasQueue,
+        label: !maOnline || !pOnline ? "Offline" : aPart ? "Disconnected" : aHasQueue ? "Recovering outbox" : "Connected",
         style: {
           stroke: !maOnline || !pOnline ? "#be123c" : aPart ? "#d97706" : "#4338ca",
           strokeWidth: 1.75,
           strokeDasharray: aPart ? "4 4" : undefined,
         },
-        labelStyle: { fill: aPart ? "#b45309" : "#52525b", fontSize: 11, fontFamily: "Geist Mono" },
+        labelStyle: { fill: aPart ? "#b45309" : "#52525b", fontSize: 11, fontFamily: "Geist" },
         labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96 },
       },
       {
         id: "e-mb-proc",
         source: "merchant_b",
         target: "processor",
-        animated: mbOnline && pOnline && !bPart,
-        label: bPart ? "PARTITION" : "Outbox",
+        animated: mbOnline && pOnline && !bPart && bHasQueue,
+        label: !mbOnline || !pOnline ? "Offline" : bPart ? "Disconnected" : bHasQueue ? "Recovering outbox" : "Connected",
         style: {
           stroke: !mbOnline || !pOnline ? "#be123c" : bPart ? "#d97706" : "#4338ca",
           strokeWidth: 1.75,
           strokeDasharray: bPart ? "4 4" : undefined,
         },
-        labelStyle: { fill: bPart ? "#b45309" : "#52525b", fontSize: 11, fontFamily: "Geist Mono" },
+        labelStyle: { fill: bPart ? "#b45309" : "#52525b", fontSize: 11, fontFamily: "Geist" },
         labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96 },
       },
       {
         id: "e-proc-rec",
         source: "processor",
         target: "reconciler",
-        animated: pOnline,
-        label: "Oracle",
+        animated: false,
+        label: pOnline ? "HTTP Oracle" : "Unavailable",
         style: { stroke: pOnline ? "#047857" : "#be123c", strokeWidth: 1.6 },
-        labelStyle: { fill: "#52525b", fontSize: 11, fontFamily: "Geist Mono" },
+        labelStyle: { fill: "#52525b", fontSize: 11, fontFamily: "Geist" },
         labelBgStyle: { fill: "#ffffff", fillOpacity: 0.96 },
       },
     ];
-  }, [linkA, linkB, maOnline, mbOnline, pOnline]);
+  }, [linkA, linkB, maOnline, mbOnline, pOnline, outboxA, outboxB]);
 
   const activeNodeInfo = topology?.nodes?.find((n) => n.id === selectedNodeId);
+  const activeStoreBasename = activeNodeInfo?.health?.db_path
+    ? String(activeNodeInfo.health.db_path).split(/[\\/]/).pop()
+    : "Unavailable";
+
+  const isSelectedPartitioned =
+    (selectedNodeId === "merchant_a" && Boolean(linkA?.send_partitioned || linkA?.receive_partitioned)) ||
+    (selectedNodeId === "merchant_b" && Boolean(linkB?.send_partitioned || linkB?.receive_partitioned));
 
   return (
     <div>
@@ -251,27 +276,33 @@ export function TopologyFlow({
       </div>
       {activeNodeInfo && (
         <div
-          className="mono"
           style={{
             marginTop: 12,
-            padding: "10px 14px",
+            padding: "12px 14px",
             background: "var(--surface-tint)",
             border: "1px solid var(--border-default)",
             borderRadius: "var(--radius-sm)",
-            fontSize: 12.5,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 8,
+            fontSize: 13,
+            display: "grid",
+            gap: 6,
             color: "var(--text-secondary)",
           }}
         >
-          <span>
-            <ShieldCheck size={13} style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--sage)" }} />
-            <strong style={{ color: "var(--text-primary)" }}>{activeNodeInfo.label}</strong> · {activeNodeInfo.url}
-          </span>
-          <span>Store: {activeNodeInfo.health?.db_path ?? "—"}</span>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <ShieldCheck size={14} style={{ color: "var(--sage)" }} />
+              <strong style={{ color: "var(--text-primary)" }}>{activeNodeInfo.label}</strong>
+              <StatusPill status={!activeNodeInfo.online ? "OFFLINE" : isSelectedPartitioned ? "PARTITIONED" : "ONLINE"} />
+            </span>
+            <span className="mono" style={{ fontSize: 12 }}>
+              Store: {activeStoreBasename} · {activeNodeInfo.url}
+            </span>
+          </div>
+          <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+            {selectedNodeId === "processor"
+              ? "Authoritative single-writer ledger: executes validation, idempotency lookup, debit/credit journal entries, and audit logging in one serialized SQLite transaction."
+              : "Independent merchant node: persists requests in its durable outbox before responding. Pending payments never double-debit upon reconnection or retry."}
+          </div>
         </div>
       )}
     </div>
