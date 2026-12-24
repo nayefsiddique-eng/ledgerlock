@@ -12,7 +12,7 @@
 | **0:30 – 1:15** | **Customer → Run the story (Steps 2–3)** | Click **Drop next confirmation** (`drop_next_ack=true`, auto-retry paused). Click **Review 15.00 FNR payment** → **Confirm & Pay 15.00 FNR**. | **Split-brain divergence:** Processor committed (`970.00 FNR`, `2` debits), but reply was dropped so Merchant A shows **Pending** (`1` queued) and banner **"Money moved on the ledger; merchant has not heard back"**. |
 | **1:15 – 1:45** | **Customer → Run the story (Steps 4–6)** | Open **Details**, note Payment 2 key, click **Retry the same payment**, verify key is unchanged & ledger **still has 2 debits**. Click **Reconcile and confirm**. | Outbox drains to `0`, Payment 2 becomes `Confirmed`, final result computed from journal: `2` intended payments, `2` ledger debits, `0` duplicate charges. |
 | **1:45 – 2:20** | **Ops → Payment Passport** | Click **Inspect Payment Passport** → **Verify Original vs Tampered Copy**. | Original bundle passes (`Valid`); altering `+1.00 FNR` fails SHA-256 & projection checks (`Fail`). Disclose internal consistency scope (`INTERNAL_CONSISTENCY_ONLY`). |
-| **2:20 – 2:45** | **Ops → Concurrency Lab / Analytics** | Open **Analytics → Benchmark Results** (or **Infrastructure → Concurrency Lab**). | Show 3-engine 5-seed benchmark: Naive (`47` dupes, `18` lost), Idempotent-No-Outbox (`0` dupes, `18` lost), LEDGERLOCK (`0` dupes, `0` lost, honest `864.754 ms` p95 tail). |
+| **2:20 – 2:45** | **Ops → Concurrency Lab / Analytics** | Open **Analytics → Benchmark Results** (or **Infrastructure → Concurrency Lab**). | Show four-engine five-seed benchmark: Naive (47 duplicates, 18 lost), Idempotent-No-Outbox (0 duplicates, 18 lost), live Client Retry (0 duplicates/lost, 18/18 recovered when client stays alive), LedgerLock (0 duplicates/lost, 18/18 recovered; 1088.170 ms p95). |
 | **2:45 – 3:00** | **Ops → Command Center** | Show **Live Settlement Network** + **4-Way Conservation Proof** (`2,450.00 FNR`) + **Exception Inbox**. | Point out `5` intentional `REVIEW_REQUIRED` discrepancy cases never auto-mutated without human review. |
 
 ---
@@ -25,8 +25,8 @@
 2. **Why did you add a middle baseline (`idempotent_no_outbox`) to the benchmark?**
    To isolate what processor idempotency alone solves versus what requires a durable outbox + HTTP reconciliation. On the same 250 operations, `idempotent_no_outbox` matched LEDGERLOCK at **0 duplicate effects** (vs 47 in Naive), **but** still lost all **18** partitioned requests (`21` discrepancy accounts, `9,756` minor error).
 
-3. **Why is LEDGERLOCK slower on settlement p95 (`864.754 ms`) and throughput (`35.75 ops/s`)?**
-   Both baselines drop partitioned requests in memory (`N/A` recovery) and skip durable SQLite WAL (`synchronous=FULL`) outbox writes and post-partition HTTP reconciliation. LEDGERLOCK's p95 tail reflects real durable recovery convergence (`0.2968 s` avg recovery time).
+3. **Why is LEDGERLOCK slower on settlement p95 (`1088.170 ms`) and throughput (`29.88 ops/s`)?**
+   The first two baselines lose partitioned requests; the client-retry baseline recovers them if the client remains alive. LedgerLock pays for durable SQLite WAL outbox writes and autonomous HTTP reconciliation (0.3512 s average recovery, versus 0.0504 s for the live-client baseline).
 
 4. **How do you prevent concurrent merchants from overspending the same payer?**
    Every processor write runs inside a single serialized SQLite transaction (`BEGIN IMMEDIATE`) checking `balance >= amount` atomically alongside `CHECK(balance >= 0)` constraints, paired double-entry inserts, and `decisions` persistence. Verified in `test_concurrency_stress.py` across 5 rounds × 200 concurrent requests (concurrency 20).

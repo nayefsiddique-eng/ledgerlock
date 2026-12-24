@@ -28,7 +28,7 @@ INVENTRA 2026 · Problem Statement 02
   </tr>
 </table>
 
-<sub>LedgerLock results in the committed five-seed HTTP benchmark. Three engines, 250 logical operations each; 750 total. These are measured workload results, not universal guarantees.</sub>
+<sub>LedgerLock results in the committed five-seed HTTP benchmark. Four engines, 250 logical operations each; 1,000 total. These are measured workload results, not universal guarantees.</sub>
 
 ---
 
@@ -199,11 +199,11 @@ The distributed HTTP benchmark uses equivalent process topology, identical logic
 **Trade-off:** LedgerLock's terminal settlement tail latency and throughput are worse under this fault schedule. Durability and waiting for post-partition convergence have a cost. The five intentionally staged review cases are not hidden. Global money conservation alone also cannot detect every incorrect transfer.
 
 <p align="center">
-  <a href="evidence/screenshots/benchmark_results.png"><img src="evidence/screenshots/benchmark_results.png" alt="Measured three-engine benchmark view showing duplicates, lost accepted requests, settlement latency and throughput" width="100%"></a>
+  <a href="evidence/screenshots/benchmark_results.png"><img src="evidence/screenshots/benchmark_results.png" alt="Recorded benchmark view showing duplicates, lost accepted requests, settlement latency and throughput" width="100%"></a>
 </p>
 <p align="center"><sub>Historical benchmark evidence, distinct from live cluster observations</sub></p>
 
-[Raw JSON](evidence/benchmark_summary.json) · [Summary CSV](evidence/benchmark_summary.csv) · [Per-operation CSV](evidence/benchmark_operations.csv) · [Comparison chart](evidence/benchmark_comparison.svg) · [Benchmark harness](benchmark/run_benchmark.py)
+[500-seed process-kill evidence](evidence/torture_results.json) · [Raw JSON](evidence/benchmark_summary.json) · [Summary CSV](evidence/benchmark_summary.csv) · [Per-operation CSV](evidence/benchmark_operations.csv) · [Comparison chart](evidence/benchmark_comparison.svg) · [Benchmark harness](benchmark/run_benchmark.py)
 
 ## Quick start
 
@@ -288,6 +288,7 @@ The inspection story temporarily pauses background recovery to keep the divergen
 | Browser interaction suite | 7 passed, including five consecutive lost-reply repetitions |
 | Deterministic multi-process demo | 9 phases passed in committed demo evidence |
 | Concurrent stress | 5 × 200 requests in the regression suite |
+| Randomized process-kill recovery | 500/500 seeds passed, 734 real process kills across three nodes ([raw evidence](evidence/torture_results.json)) |
 | Docker Compose runtime | Verified in GitHub Actions CI (`ubuntu-latest`); unverified locally (Docker CLI not installed on Windows host) |
 
 The committed [JUnit report](evidence/pytest_results_final.xml) and [demo evidence](evidence/demo_evidence.json) record historical executions. The latest seven-browser-test result was reported during final local acceptance. These are not continuously running CI status indicators.
@@ -330,7 +331,7 @@ ledgerlock/
 │   ├── processor/       Authoritative balances and atomic decisions
 │   └── gateway/         HTTP orchestration and reconciliation
 ├── frontend/            React, TypeScript, Vite and browser tests
-├── benchmark/           Three-engine HTTP evaluation
+├── benchmark/           Four-engine HTTP evaluation
 ├── tests/               Unit, multi-process integration and E2E
 ├── scripts/             Supervisor, demo, verifier and packaging
 ├── evidence/            Raw measurements, reports and screenshots
@@ -350,7 +351,7 @@ ledgerlock/
 | Submission abstract | [Abstract](submission/ABSTRACT.md) |
 | Architecture | [Topology](docs/architecture.mmd) · [Recovery sequence](docs/sequence_lost_ack.mmd) |
 | Requirements coverage | [PS-02 traceability matrix](docs/REQUIREMENTS.md) |
-| Demo and Q&A | [Judge guide](docs/JUDGE_QA_AND_DEMO_SCRIPT.md) |
+| Demo and Q&A | [Judge guide](docs/JUDGE_QA_AND_DEMO_SCRIPT.md) · [Recording checklist](submission/DEMO_NARRATION_AND_RECORDING_CHECKLIST.md) |
 | Attribution and provenance | [Disclosure](docs/ATTRIBUTION.md) |
 
 ## Limitations
@@ -359,7 +360,7 @@ ledgerlock/
 - A partition can prevent immediate authorization. Recovery depends on connectivity, durable storage and functioning services.
 - Locally generated tokens, localhost isolation and hash chains are prototype protections, not production-grade authentication, financial certification or external notarization.
 - No real banking integration, PCI compliance, Byzantine fault tolerance or universal exactly-once guarantee is claimed.
-- The benchmark compares three deliberately specified implementations on a finite synthetic workload. Results do not generalize automatically to production payment systems.
+- The benchmark compares four deliberately specified implementations on a finite synthetic workload. Results do not generalize automatically to production payment systems.
 - Review cases, recovery delays and throughput costs remain visible.
 
 ---
