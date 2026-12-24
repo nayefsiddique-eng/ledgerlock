@@ -1,4 +1,5 @@
 import React from "react";
+import { Download } from "lucide-react";
 import type { BlastRadiusData, MerchantRequest, OverviewData } from "../../types/ledger";
 import { MetricsStrip } from "../../components/charts/MetricsStrip";
 import { AmountText, StatusPill } from "../../components/feedback/StatusDot";
@@ -100,9 +101,35 @@ export function CorrectnessScoreboard({
       />
 
       <div className="surface-flush">
-        <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-default)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border-default)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <span className="surface-title">Live Correctness Monitor — Invariant Evidence</span>
-          <span className="page-subtitle">Seed total: <AmountText minor={oracle?.seed_total} /></span>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span className="page-subtitle">Opening balance: <AmountText minor={oracle?.seed_total} /></span>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                const report = {
+                  generated_at: new Date().toISOString(),
+                  oracle_passed: oracle?.passed ?? false,
+                  audit_valid: audit?.valid ?? false,
+                  negative_balances: negBalances,
+                  unresolved_pending: unresolvedPending,
+                  invariants: invariants.map((i) => ({ id: i.id, name: i.name, status: i.status, evidence: i.evidence })),
+                };
+                const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "ledgerlock_correctness_report.json";
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              <Download size={13} />
+              <span>Export Report</span>
+            </button>
+          </div>
         </div>
         <div className="table-wrap">
           <table className="mt-table">

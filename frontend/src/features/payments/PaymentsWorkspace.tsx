@@ -260,6 +260,28 @@ export function PaymentsWorkspace({
                     </tbody>
                   </table>
 
+                  <div style={{ padding: "10px 12px", background: "var(--surface-tint)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-default)", fontSize: 12.5 }}>
+                    <div className="metric-label" style={{ marginBottom: 6 }}>Financial Certainty Inspector</div>
+                    {(() => {
+                      const debits = opJournal.filter((j) => j.delta < 0);
+                      const netZero = opJournal.reduce((a, b) => a + b.delta, 0) === 0;
+                      const anyPending = opMerchantProjs.some((p) => p.status === "PENDING");
+                      const allMatch = opMerchantProjs.every((p) => p.status === selected.status);
+                      const committed = selected.status === "CONFIRMED" || selected.status === "REVERSED";
+                      return (
+                        <div style={{ display: "grid", gap: 3, color: "var(--text-secondary)" }}>
+                          <div>Durably accepted: <strong>{opMerchantProjs.length > 0 ? "Yes" : "Unknown (no local projection)"}</strong></div>
+                          <div>Processor committed: <strong>{committed ? "Yes" : selected.status === "FAILED" ? "No (Declined)" : "Pending"}</strong></div>
+                          <div>Merchant received confirmation: <strong>{opMerchantProjs.length > 0 ? (allMatch ? "Yes" : "No (awaiting sync)") : "Unknown"}</strong></div>
+                          <div>Queued retries: <strong>{anyPending ? "Yes (pending delivery)" : "None"}</strong></div>
+                          <div>Duplicate effect detected: <strong>{debits.length > 1 ? `Yes (${debits.length} debits)` : "No"}</strong></div>
+                          <div>Ledger evidence agrees: <strong>{netZero && (!committed || opJournal.length >= 2) ? "Yes" : "No"}</strong></div>
+                          <div>Reconciliation required: <strong>{!allMatch || anyPending ? "Yes" : "No"}</strong></div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
                   <div>
                     <div className="metric-label" style={{ marginBottom: 6 }}>Merchant Projections ({opMerchantProjs.length})</div>
                     <table className="mt-table">

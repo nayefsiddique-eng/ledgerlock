@@ -21,7 +21,7 @@ def main() -> None:
         sys.exit(2)
 
     p_path = Path(sys.argv[1])
-    passport = json.loads(p_path.read_text(encoding="utf-8"))
+    passport = json.loads(p_path.read_text(encoding="utf-8-sig"))
     result = verify_payment_passport(passport)
     print(json.dumps(result, indent=2))
     if not result["valid"]:

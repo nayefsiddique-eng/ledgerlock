@@ -93,3 +93,18 @@
 
 25. **What remains unverified in this environment?**
     Docker Compose (`compose.yaml` + `Dockerfile.backend`) is manifest-complete with container URLs and required token env vars, **but runtime execution is marked UNVERIFIED** because `docker` is not installed on the test host.
+
+26. **How does LedgerLock ensure integer-only money without rounding drift?**
+    `Protocol` validates `amount` as a strict positive `int` (`1 <= amount <= 1_000_000_000` minor units) in Pydantic and rejects floats/booleans/zero/negative values before any ledger write.
+
+27. **Why does LedgerLock use HTTP-only reconciliation instead of querying SQLite files directly?**
+    In real distributed deployments, merchants and processors live in separate trust and storage boundaries. Reading SQLite files directly would break process isolation and mask transport/serialization bugs; Gateway (`:8105`) communicates strictly via authenticated HTTP.
+
+28. **How are stale or reordered callbacks prevented from corrupting terminal state?**
+    `Processor` attaches a monotonically increasing `decision_version`, and `MerchantStore` rejects any callback or projection update whose `decision_version` is older than the stored state or violates `LEGAL_TRANSITIONS`.
+
+29. **What happens when an operator submits a malformed or duplicate-row synthetic CSV for reconciliation?**
+    The CSV endpoint validates required columns (`canonical_op_id,payer_id,payee_id,amount,status`), integer minor amounts, and duplicate `canonical_op_id` rows, returning structured HTTP `422`/`400` validation errors and classified discrepancies rather than HTTP `500`.
+
+30. **What was AI-assisted vs verified during the competition window?**
+    Per `docs/ATTRIBUTION.md`, AI coding assistance was used for scaffolding and UI refactoring, while every invariant, `5×200` concurrency test, `3`-engine benchmark, `9`-phase crash/recovery demo, and `7`-test Playwright browser suite was executed and verified directly against the running processes.

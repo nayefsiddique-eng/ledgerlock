@@ -127,6 +127,23 @@ export function ExceptionInbox({
             </div>
           </div>
 
+          <div className="surface" style={{ background: "var(--surface-tint)", padding: "12px 14px" }}>
+            <div className="metric-label" style={{ marginBottom: 6 }}>Recovery Explainability</div>
+            <div style={{ display: "grid", gap: 4, fontSize: 13, color: "var(--text-secondary)" }}>
+              <div><strong>What happened:</strong> {humanizeText(selected.reason)}</div>
+              <div>
+                <strong>Safe auto-recovery:</strong>{" "}
+                {selected.status === "AUTO_RESOLVED"
+                  ? "Safe — canonical operation ID, payload hash, and authoritative decision match."
+                  : "Unsafe to auto-mutate — conflicting or uncertain evidence requires human review."}
+              </div>
+              <div>
+                <strong>Action taken:</strong>{" "}
+                {humanizeText(selected.resolution_rationale) || (selected.status === "AUTO_RESOLVED" ? "Synchronized local projection from authoritative processor decision." : "Quarantined for operator review; ledger balances untouched.")}
+              </div>
+            </div>
+          </div>
+
           {(() => {
             const exp = (selected.expected || {}) as Record<string, any>;
             const obs = (selected.observed || {}) as Record<string, any>;
