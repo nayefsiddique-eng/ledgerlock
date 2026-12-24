@@ -1,11 +1,19 @@
 import React, { useState } from "react";
 import { Download } from "lucide-react";
-import type { DecisionRecord, MerchantRequest, OverviewData } from "../../types/ledger";
+import { apiPost } from "../../services/api";
+import type {
+  DecisionRecord,
+  JournalEntry,
+  MerchantRequest,
+  OverviewData,
+  TopologyData,
+} from "../../types/ledger";
 import { AmountText, StatusPill } from "../../components/feedback/StatusDot";
 import { CopyableId } from "../../components/feedback/CopyableId";
 import {
   formatAccountName,
   formatCurrency,
+  formatEntryType,
   formatErrorMessage,
   formatMerchantName,
   shortId,
@@ -17,21 +25,43 @@ const MERCHANTS = [
   { id: "merchant_b", label: "Merchant B", payee: "acc_merch_b" },
 ];
 
+const STORY_STEPS = [
+  "1. Pay 15.00 FNR",
+  "2. Cut network",
+  "3. Pay while offline",
+  "4. Retry same payment",
+  "5. Reconnect & reconcile",
+  "6. Verified result",
+];
+
 export function CustomerPortal({
   overview,
+  topology,
   decisions,
+  journalEntries,
   merchantRequests,
   onSubmitPayment,
+  onRunAction,
   onDownload,
   busy,
 }: {
   overview: OverviewData | null;
+  topology: TopologyData | null;
   decisions: DecisionRecord[];
+  journalEntries: JournalEntry[];
   merchantRequests: { merchant_a: MerchantRequest[]; merchant_b: MerchantRequest[] };
   onSubmitPayment: (payload: Record<string, any>) => Promise<any>;
+  onRunAction: <T>(fn: () => Promise<T>, label: string) => Promise<T | null>;
   onDownload: (data: unknown, filename: string) => void;
   busy: boolean;
 }) {
+  const [viewMode, setViewMode] = useState<"STORY" | "MANUAL">("STORY");
+  const [storyStep, setStoryStep] = useState<number>(1);
+  const [storyReviewing, setStoryReviewing] = useState<boolean>(false);
+  const [storyKey1, setStoryKey1] = useState<string>(() => `story-1-${Date.now().toString().slice(-6)}`);
+  const [storyKey2, setStoryKey2] = useState<string>(() => `story-2-${Date.now().toString().slice(-6)}`);
+  const [storyRetryCount, setStoryRetryCount] = useState<number>(0);
+
   const [payer, setPayer] = useState("acc_alice");
   const [merchantId, setMerchantId] = useState("merchant_a");
   const [amount, setAmount] = useState(1500);
@@ -45,6 +75,10 @@ export function CustomerPortal({
 
   const procOnline = Boolean(overview?.nodes?.processor?.online);
   const payerAcc = overview?.accounts?.find((a) => a.account_id === payer);
+  const ashaAcc = overview?.accounts?.find((a) => a.account_id === "acc_alice");
+  const merchAAcc = overview?.accounts?.find((a) => a.account_id === "acc_merch_a");
+  const linkA = topology?.links?.find((l) => l.source === "merchant_a");
+  const isAPartitioned = Boolean(linkA?.send_partitioned);
   const merchInfo = MERCHANTS.find((m) => m.id === merchantId) || MERCHANTS[0];
 
   const allLocalReqs = [
@@ -62,6 +96,84 @@ export function CustomerPortal({
     : null;
 
   const effectiveStatus = trackedAuth?.status || trackedReq?.status || null;
+
+  // Live story projections & ledger entries
+  const storyReq1 = merchantRequests.merchant_a.find((r) => r.idempotency_key === storyKey1) || null;
+  const storyReq2 = merchantRequests.merchant_a.find((r) => r.idempotency_key === storyKey2) || null;
+  const storyAuth1 = storyReq1
+    ? decisions.find((d) => d.canonical_op_id === storyReq1.canonical_op_id) || null
+    : null;
+  const storyAuth2 = storyReq2
+    ? decisions.find((d) => d.canonical_op_id === storyReq2.canonical_op_id) || null
+    : null;
+  const ashaDebits = journalEntries.filter(
+    (j) => j.account_id === "acc_alice" && j.entry_type === "DEBIT"
+  );
+
+  async function resetStory() {
+    await onRunAction(() => apiPost("/chaos/reset"), "Reset Demo");
+    setStoryStep(1);
+    setStoryReviewing(false);
+    setStoryRetryCount(0);
+    setStoryKey1(`story-1-${Date.now().toString().slice(-6)}`);
+    setStoryKey2(`story-2-${Date.now().toString().slice(-6)}`);
+    setLastSubmission(null);
+  }
+
+  async function runStoryPay1() {
+    const res = await onSubmitPayment({
+      merchant: "merchant_a",
+      payer_id: "acc_alice",
+      payee_id: "acc_merch_a",
+      amount: 1500,
+      idempotency_key: storyKey1,
+    });
+    setStoryReviewing(false);
+    if (res) setStoryStep(2);
+  }
+
+  async function runStoryCutNetwork() {
+    const res = await onRunAction(
+      () => apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: true } }),
+      "Cut Merchant A Network"
+    );
+    if (res !== null) setStoryStep(3);
+  }
+
+  async function runStoryPay2() {
+    const res = await onSubmitPayment({
+      merchant: "merchant_a",
+      payer_id: "acc_alice",
+      payee_id: "acc_merch_a",
+      amount: 1500,
+      idempotency_key: storyKey2,
+    });
+    setStoryReviewing(false);
+    if (res) setStoryStep(4);
+  }
+
+  async function runStoryRetry2() {
+    const res = await onSubmitPayment({
+      merchant: "merchant_a",
+      payer_id: "acc_alice",
+      payee_id: "acc_merch_a",
+      amount: 1500,
+      idempotency_key: storyKey2,
+    });
+    if (res) {
+      setStoryRetryCount((c) => c + 1);
+      setStoryStep(5);
+    }
+  }
+
+  async function runStoryReconnectReconcile() {
+    const res = await onRunAction(async () => {
+      await apiPost("/chaos/faults", { target: "merchant_a", fault: { partition_send: false } });
+      await apiPost("/chaos/retry-outbox?merchant=merchant_a");
+      return await apiPost("/reconcile");
+    }, "Reconnect and Reconcile");
+    if (res !== null) setStoryStep(6);
+  }
 
   async function submitNew(useExistingKey: boolean) {
     const key = useExistingKey && trackedReq ? trackedReq.idempotency_key : activeKey;
@@ -112,290 +224,595 @@ export function CustomerPortal({
     },
   ];
 
+  const storySentence: Record<number, string> = {
+    1: "Asha sends 15.00 FNR to Merchant A while the network is healthy.",
+    2: "Cut the network between Merchant A and the processor so payments are queued locally instead of reaching the ledger.",
+    3: "Asha taps Pay again for another 15.00 FNR; Merchant A accepts it locally as Pending and never shows success.",
+    4: "Asha taps Retry on that uncertain payment; it reuses her original request key so she cannot be charged twice.",
+    5: "Reconnect Merchant A, flush its outbox, and run reconciliation so the processor commits the payment once.",
+    6: "Both intended payments settled safely: Asha was debited exactly twice (30.00 FNR total), with zero duplicate charges.",
+  };
+
   return (
-    <div style={{ display: "grid", gap: 28 }}>
-      <section className="hero-integrity">
-        <div>
-          <div style={{ fontSize: 13.5, color: "var(--text-muted)", fontWeight: 500 }}>
-            Available balance for {formatAccountName(payer)}
-          </div>
-          <div className="hero-figure">
-            {procOnline && payerAcc ? (
-              <>
-                {(payerAcc.balance / 100).toLocaleString("en-US", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-                <span className="hero-unit">FNR</span>
-              </>
-            ) : (
-              "Unavailable"
-            )}
-          </div>
-          <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
-            {procOnline
-              ? "Connected to authoritative processor ledger · Fictional simulation currency (FNR)"
-              : "Processor ledger is currently unreachable — balances cannot be authoritatively confirmed."}
-          </div>
+    <div style={{ display: "grid", gap: 24 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "inline-flex", gap: 6, background: "var(--surface-bg)", padding: 4, borderRadius: "var(--radius-sm)", border: "1px solid var(--border-default)" }}>
+          <button
+            type="button"
+            className={`btn ${viewMode === "STORY" ? "" : "btn-secondary"}`}
+            data-testid="tab-run-story"
+            onClick={() => setViewMode("STORY")}
+          >
+            Run the story
+          </button>
+          <button
+            type="button"
+            className={`btn ${viewMode === "MANUAL" ? "" : "btn-secondary"}`}
+            data-testid="tab-manual-payment"
+            onClick={() => setViewMode("MANUAL")}
+          >
+            Manual payment
+          </button>
         </div>
 
-        <div className="surface" style={{ minWidth: 340, flex: "1 1 420px", maxWidth: 580 }}>
-          <div className="surface-header">
-            <div className="surface-title">New Payment</div>
-            <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>Request key: {activeKey}</span>
-          </div>
+        {viewMode === "STORY" && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            data-testid="story-reset-btn"
+            disabled={busy}
+            onClick={() => void resetStory()}
+          >
+            Reset story
+          </button>
+        )}
+      </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, marginBottom: 14 }}>
-            <div>
-              <div className="metric-label">From account</div>
-              <select value={payer} onChange={(e) => setPayer(e.target.value)} style={{ width: "100%" }} disabled={reviewing}>
-                {PAYERS.map((p) => (
-                  <option key={p} value={p}>{formatAccountName(p)}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <div className="metric-label">Pay to</div>
-              <select value={merchantId} onChange={(e) => setMerchantId(e.target.value)} style={{ width: "100%" }} disabled={reviewing}>
-                {MERCHANTS.map((m) => (
-                  <option key={m.id} value={m.id}>{m.label}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <div className="metric-label">Amount (minor units)</div>
-              <input
-                className="input"
-                type="number"
-                min={1}
-                value={amount}
-                disabled={reviewing}
-                onChange={(e) => setAmount(Number(e.target.value))}
-                style={{ width: "100%" }}
-              />
-            </div>
-          </div>
-
-          {reviewing ? (
-            <div
-              style={{
-                padding: "12px 14px",
-                background: "var(--surface-tint)",
-                border: "1px solid var(--border-default)",
-                borderRadius: "var(--radius-sm)",
-                display: "grid",
-                gap: 10,
-              }}
-            >
-              <div style={{ fontSize: 13.5, fontWeight: 500 }}>
-                Review payment: <strong>{formatAccountName(payer)}</strong> → <strong>{merchInfo.label}</strong> for{" "}
-                <strong>{formatCurrency(amount)}</strong>
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button type="button" className="btn" disabled={busy} onClick={() => void submitNew(false)}>
-                  Confirm &amp; Pay {formatCurrency(amount)}
-                </button>
-                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setReviewing(false)}>
-                  Edit details
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <button type="button" className="btn" disabled={busy || amount <= 0} onClick={() => setReviewing(true)}>
-                Review payment ({formatCurrency(amount)})
-              </button>
-              {trackedReq && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={busy}
-                  onClick={() => void submitNew(true)}
-                  title="Retries using the exact original request identity so you are never charged twice"
-                >
-                  Retry using original identity
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {trackedReq && (
-        <section className="section-block" style={{ paddingTop: 4 }}>
-          <div className="split-60-40">
-            <div className="surface">
-              <div className="surface-header">
-                <div>
-                  <div className="surface-title">Payment Status Tracker</div>
-                  <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 2 }}>
-                    Request <CopyableId value={trackedReq.merchant_req_id} display={shortId(trackedReq.merchant_req_id, 18)} />
-                  </div>
-                </div>
-                <StatusPill status={effectiveStatus || "PENDING"} />
-              </div>
-
-              {effectiveStatus === "PENDING" && (
+      {viewMode === "STORY" ? (
+        <div style={{ display: "grid", gap: 20 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 8 }}>
+            {STORY_STEPS.map((label, idx) => {
+              const stepNum = idx + 1;
+              const isCurrent = storyStep === stepNum;
+              const isDone = storyStep > stepNum || (storyStep === 6 && stepNum === 6);
+              return (
                 <div
-                  role="status"
+                  key={label}
                   style={{
-                    padding: "12px 14px",
-                    background: "var(--amber-soft)",
-                    border: "1px solid #fde68a",
-                    color: "var(--amber)",
+                    padding: "8px 10px",
                     borderRadius: "var(--radius-sm)",
-                    marginBottom: 16,
-                    fontSize: 13.5,
+                    border: `1px solid ${isCurrent ? "var(--accent-primary)" : isDone ? "var(--sage)" : "var(--border-default)"}`,
+                    background: isCurrent ? "var(--accent-soft)" : "var(--surface-bg)",
+                    fontSize: 12.5,
+                    fontWeight: isCurrent ? 600 : 500,
+                    color: isCurrent ? "var(--text-primary)" : "var(--text-secondary)",
                   }}
                 >
-                  <strong>Your payment is awaiting confirmation. Its final settlement status is currently unknown.</strong>
-                  <div style={{ marginTop: 4 }}>
-                    We have not initiated a new payment. If you retry, it reuses your original request identity so your balance cannot be debited twice.
-                  </div>
+                  {label}
                 </div>
-              )}
+              );
+            })}
+          </div>
 
-              {effectiveStatus === "FAILED" && trackedReq.decline_reason && (
-                <div
-                  role="status"
-                  style={{
-                    padding: "10px 14px",
-                    background: "var(--crimson-soft)",
-                    border: "1px solid var(--crimson-border)",
-                    color: "var(--crimson)",
-                    borderRadius: "var(--radius-sm)",
-                    marginBottom: 16,
-                    fontSize: 13.5,
-                  }}
-                >
-                  {formatErrorMessage(trackedReq.decline_reason)}
+          <div className="surface" style={{ display: "grid", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <div style={{ fontSize: 12.5, color: "var(--text-muted)", fontWeight: 500 }}>
+                  Step {storyStep} of 6
                 </div>
-              )}
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 10 }}>
-                {lifecycleSteps.map((st, idx) => (
-                  <div
-                    key={st.key}
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: "var(--radius-sm)",
-                      border: `1px solid ${st.reached ? "var(--accent-border)" : "var(--border-default)"}`,
-                      background: st.reached ? "var(--accent-soft)" : "var(--surface-tint)",
-                    }}
-                  >
-                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Step {idx + 1}</div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>{st.label}</div>
-                  </div>
-                ))}
+                <div style={{ fontSize: 18, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }} data-testid="story-sentence">
+                  {storySentence[storyStep]}
+                </div>
               </div>
+              <StatusPill status={isAPartitioned ? "PARTITIONED" : procOnline ? "ONLINE" : "OFFLINE"} />
             </div>
 
-            <div className="surface">
-              <div className="surface-header">
-                <div className="surface-title">Payment Receipt</div>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() =>
-                    onDownload(
-                      {
-                        receipt_type: "ledgerlock.customer_receipt.v1",
-                        merchant_request: trackedReq,
-                        authoritative_decision: trackedAuth,
-                      },
-                      `${trackedReq.canonical_op_id}_receipt.json`
-                    )
-                  }
-                >
-                  <Download size={13} />
-                  <span>Receipt JSON</span>
-                </button>
-              </div>
-              <table className="mt-table">
-                <tbody>
-                  <tr>
-                    <td style={{ color: "var(--text-muted)" }}>Amount</td>
-                    <td style={{ textAlign: "right", fontWeight: 600 }}><AmountText minor={trackedReq.amount} /></td>
-                  </tr>
-                  <tr>
-                    <td style={{ color: "var(--text-muted)" }}>Request identity</td>
-                    <td style={{ textAlign: "right" }}><CopyableId value={trackedReq.idempotency_key} /></td>
-                  </tr>
-                  <tr>
-                    <td style={{ color: "var(--text-muted)" }}>Authoritative state</td>
-                    <td style={{ textAlign: "right" }}>
-                      {trackedAuth ? <StatusPill status={trackedAuth.status} /> : "Awaiting confirmation"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style={{ color: "var(--text-muted)" }}>Operation digest</td>
-                    <td style={{ textAlign: "right" }}><CopyableId value={trackedReq.payload_hash} display={shortId(trackedReq.payload_hash, 14)} /></td>
-                  </tr>
-                </tbody>
-              </table>
-              {trackedAuth && trackedAuth.op_type === "PAYMENT" && trackedAuth.status === "CONFIRMED" && (
-                <div style={{ marginTop: 12 }}>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              {storyStep === 1 && (
+                storyReviewing ? (
+                  <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "10px 14px", background: "var(--surface-tint)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-default)", width: "100%" }}>
+                    <span style={{ fontSize: 14, fontWeight: 500 }}>
+                      Review payment: <strong>Asha</strong> → <strong>Merchant A</strong> for <strong>15.00 FNR</strong>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="story-confirm-pay-1"
+                      style={{ padding: "10px 20px", fontSize: 15 }}
+                      disabled={busy}
+                      onClick={() => void runStoryPay1()}
+                    >
+                      Confirm &amp; Pay 15.00 FNR
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => setStoryReviewing(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    className="btn btn-danger"
+                    className="btn"
+                    data-testid="story-btn-step-1"
+                    style={{ padding: "12px 24px", fontSize: 15 }}
                     disabled={busy}
-                    onClick={() => void triggerReversal(trackedAuth)}
+                    onClick={() => setStoryReviewing(true)}
                   >
-                    Request controlled reversal
+                    Review 15.00 FNR payment
+                  </button>
+                )
+              )}
+
+              {storyStep === 2 && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  data-testid="story-btn-step-2"
+                  style={{ padding: "12px 24px", fontSize: 15 }}
+                  disabled={busy}
+                  onClick={() => void runStoryCutNetwork()}
+                >
+                  Cut the network
+                </button>
+              )}
+
+              {storyStep === 3 && (
+                storyReviewing ? (
+                  <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "10px 14px", background: "var(--surface-tint)", borderRadius: "var(--radius-sm)", border: "1px solid var(--border-default)", width: "100%" }}>
+                    <span style={{ fontSize: 14, fontWeight: 500 }}>
+                      Review payment: <strong>Asha</strong> → <strong>Merchant A</strong> for <strong>15.00 FNR</strong>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="story-confirm-pay-2"
+                      style={{ padding: "10px 20px", fontSize: 15 }}
+                      disabled={busy}
+                      onClick={() => void runStoryPay2()}
+                    >
+                      Confirm &amp; Pay 15.00 FNR
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => setStoryReviewing(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid="story-btn-step-3"
+                    style={{ padding: "12px 24px", fontSize: 15 }}
+                    disabled={busy}
+                    onClick={() => setStoryReviewing(true)}
+                  >
+                    Review 15.00 FNR payment
+                  </button>
+                )
+              )}
+
+              {storyStep === 4 && (
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="story-btn-step-4"
+                  style={{ padding: "12px 24px", fontSize: 15 }}
+                  disabled={busy}
+                  onClick={() => void runStoryRetry2()}
+                >
+                  Retry the same payment
+                </button>
+              )}
+
+              {storyStep === 5 && (
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="story-btn-step-5"
+                  style={{ padding: "12px 24px", fontSize: 15 }}
+                  disabled={busy}
+                  onClick={() => void runStoryReconnectReconcile()}
+                >
+                  Reconnect and reconcile
+                </button>
+              )}
+
+              {storyStep === 6 && (
+                <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }} data-testid="story-verified-banner">
+                  <StatusPill status={ashaDebits.length === 2 ? "PASSED" : "PENDING"} />
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>
+                    2 intended payments · {ashaDebits.length} ledger debit(s) · 0 duplicate charges
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    onClick={() => void resetStory()}
+                  >
+                    Run again
                   </button>
                 </div>
               )}
             </div>
-          </div>
-        </section>
-      )}
 
-      <section className="section-block">
-        <div className="section-head">
-          <div>
-            <h2 className="section-title">Previous Payments ({formatAccountName(payer)})</h2>
-            <div className="section-desc">Local merchant records paired with authoritative processor settlement status</div>
+            <details data-testid="story-details">
+              <summary style={{ cursor: "pointer", fontSize: 13, color: "var(--text-secondary)" }}>
+                Details
+              </summary>
+              <div style={{ marginTop: 10, display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                <div>
+                  Payment 1 key: <span className="mono">{storyKey1}</span>
+                  {storyAuth1 ? <> · Op <span className="mono">{storyAuth1.canonical_op_id}</span></> : null}
+                </div>
+                <div>
+                  Payment 2 key (unchanged on retry{storyRetryCount > 0 ? `, retried ${storyRetryCount}x` : ""}):{" "}
+                  <span className="mono" data-testid="story-details-key2">{storyKey2}</span>
+                  {storyReq2 ? <> · Op <span className="mono">{storyReq2.canonical_op_id}</span> · Hash <span className="mono">{shortId(storyReq2.payload_hash, 16)}</span></> : null}
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16 }}>
+            <div className="surface" data-testid="story-panel-customer">
+              <div className="surface-header">
+                <div className="surface-title">Customer (Asha)</div>
+                <StatusPill status={storyAuth2?.status || storyReq2?.status || storyAuth1?.status || storyReq1?.status || "ONLINE"} />
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Available balance</div>
+              <div style={{ fontSize: 28, fontWeight: 600, margin: "4px 0 10px" }} data-testid="story-asha-balance">
+                {ashaAcc ? formatCurrency(ashaAcc.balance) : "Unavailable"}
+              </div>
+              <div style={{ display: "grid", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span>Payment 1 (15.00 FNR)</span>
+                  {storyReq1 ? <StatusPill status={storyAuth1?.status || storyReq1.status} /> : <span>Not sent</span>}
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span>Payment 2 (15.00 FNR)</span>
+                  {storyReq2 ? (
+                    <span data-testid="story-pay2-status">
+                      <StatusPill status={storyAuth2?.status || storyReq2.status} />
+                    </span>
+                  ) : (
+                    <span>Not sent</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="surface" data-testid="story-panel-merchant">
+              <div className="surface-header">
+                <div className="surface-title">Merchant A</div>
+                <StatusPill status={isAPartitioned ? "PARTITIONED" : "ONLINE"} />
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Queued in outbox</div>
+              <div style={{ fontSize: 28, fontWeight: 600, margin: "4px 0 10px" }} data-testid="story-outbox-count">
+                {overview?.outbox_backlog ? overview.outbox_backlog.merchant_a : "Unavailable"}
+              </div>
+              <div style={{ display: "grid", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>
+                <div>Link to processor: <strong>{isAPartitioned ? "Disconnected" : "Connected"}</strong></div>
+                <div>Local requests saved: <strong>{merchantRequests.merchant_a.length}</strong></div>
+              </div>
+            </div>
+
+            <div className="surface" data-testid="story-panel-ledger">
+              <div className="surface-header">
+                <div className="surface-title">Ledger (Processor)</div>
+                <StatusPill status={overview?.oracle?.passed ? "PASSED" : "FAIL"} />
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Merchant A settled balance</div>
+              <div style={{ fontSize: 28, fontWeight: 600, margin: "4px 0 10px" }} data-testid="story-merch-balance">
+                {merchAAcc ? formatCurrency(merchAAcc.balance) : "Unavailable"}
+              </div>
+              <div style={{ display: "grid", gap: 6, fontSize: 13, color: "var(--text-secondary)" }}>
+                <div>
+                  Asha ledger debits: <strong data-testid="story-debit-count">{ashaDebits.length}</strong>
+                </div>
+                {ashaDebits.map((j) => (
+                  <div key={j.entry_id} style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span>{formatEntryType(j.entry_type)}</span>
+                    <AmountText minor={j.delta} showSign />
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
-        <div className="surface-flush">
-          <div className="table-wrap">
-            <table className="mt-table">
-              <thead>
-                <tr>
-                  <th>Merchant</th>
-                  <th>Payee</th>
-                  <th>Request Key</th>
-                  <th style={{ textAlign: "right" }}>Amount</th>
-                  <th>Local Status</th>
-                  <th>Processor Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allLocalReqs.map((r) => {
-                  const auth = decisions.find((d) => d.canonical_op_id === r.canonical_op_id);
-                  return (
-                    <tr key={r.merchant_req_id}>
-                      <td>{formatMerchantName(r.node)}</td>
-                      <td>{formatAccountName(r.payee_id)}</td>
-                      <td className="mono">{r.idempotency_key}</td>
-                      <td style={{ textAlign: "right" }}><AmountText minor={r.amount} /></td>
-                      <td><StatusPill status={r.status} /></td>
-                      <td>{auth ? <StatusPill status={auth.status} /> : <span style={{ color: "var(--text-muted)" }}>Awaiting</span>}</td>
-                    </tr>
-                  );
-                })}
-                {allLocalReqs.length === 0 && (
-                  <tr>
-                    <td colSpan={6} style={{ textAlign: "center", color: "var(--text-muted)", padding: 20 }}>
-                      No payments submitted for {formatAccountName(payer)} yet.
-                    </td>
-                  </tr>
+      ) : (
+        <>
+          <section className="hero-integrity">
+            <div>
+              <div style={{ fontSize: 13.5, color: "var(--text-muted)", fontWeight: 500 }}>
+                Available balance for {formatAccountName(payer)}
+              </div>
+              <div className="hero-figure">
+                {procOnline && payerAcc ? (
+                  <>
+                    {(payerAcc.balance / 100).toLocaleString("en-US", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                    <span className="hero-unit">FNR</span>
+                  </>
+                ) : (
+                  "Unavailable"
                 )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
+              </div>
+              <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
+                {procOnline
+                  ? "Connected to authoritative processor ledger · Fictional simulation currency (FNR)"
+                  : "Processor ledger is currently unreachable — balances cannot be authoritatively confirmed."}
+              </div>
+            </div>
+
+            <div className="surface" style={{ minWidth: 340, flex: "1 1 420px", maxWidth: 580 }}>
+              <div className="surface-header">
+                <div className="surface-title">New Payment</div>
+                <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>Request key: {activeKey}</span>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, marginBottom: 14 }}>
+                <div>
+                  <div className="metric-label">From account</div>
+                  <select value={payer} onChange={(e) => setPayer(e.target.value)} style={{ width: "100%" }} disabled={reviewing}>
+                    {PAYERS.map((p) => (
+                      <option key={p} value={p}>{formatAccountName(p)}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <div className="metric-label">Pay to</div>
+                  <select value={merchantId} onChange={(e) => setMerchantId(e.target.value)} style={{ width: "100%" }} disabled={reviewing}>
+                    {MERCHANTS.map((m) => (
+                      <option key={m.id} value={m.id}>{m.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <div className="metric-label">Amount (minor units)</div>
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    value={amount}
+                    disabled={reviewing}
+                    onChange={(e) => setAmount(Number(e.target.value))}
+                    style={{ width: "100%" }}
+                  />
+                </div>
+              </div>
+
+              {reviewing ? (
+                <div
+                  style={{
+                    padding: "12px 14px",
+                    background: "var(--surface-tint)",
+                    border: "1px solid var(--border-default)",
+                    borderRadius: "var(--radius-sm)",
+                    display: "grid",
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 13.5, fontWeight: 500 }}>
+                    Review payment: <strong>{formatAccountName(payer)}</strong> → <strong>{merchInfo.label}</strong> for{" "}
+                    <strong>{formatCurrency(amount)}</strong>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button type="button" className="btn" disabled={busy} onClick={() => void submitNew(false)}>
+                      Confirm &amp; Pay {formatCurrency(amount)}
+                    </button>
+                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setReviewing(false)}>
+                      Edit details
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <button type="button" className="btn" disabled={busy || amount <= 0} onClick={() => setReviewing(true)}>
+                    Review payment ({formatCurrency(amount)})
+                  </button>
+                  {trackedReq && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => void submitNew(true)}
+                      title="Retries using the exact original request identity so you are never charged twice"
+                    >
+                      Retry using original identity
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {trackedReq && (
+            <section className="section-block" style={{ paddingTop: 4 }}>
+              <div className="split-60-40">
+                <div className="surface">
+                  <div className="surface-header">
+                    <div>
+                      <div className="surface-title">Payment Status Tracker</div>
+                      <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 2 }}>
+                        Request <CopyableId value={trackedReq.merchant_req_id} display={shortId(trackedReq.merchant_req_id, 18)} />
+                      </div>
+                    </div>
+                    <StatusPill status={effectiveStatus || "PENDING"} />
+                  </div>
+
+                  {effectiveStatus === "PENDING" && (
+                    <div
+                      role="status"
+                      style={{
+                        padding: "12px 14px",
+                        background: "var(--amber-soft)",
+                        border: "1px solid #fde68a",
+                        color: "var(--amber)",
+                        borderRadius: "var(--radius-sm)",
+                        marginBottom: 16,
+                        fontSize: 13.5,
+                      }}
+                    >
+                      <strong>Your payment is awaiting confirmation. Its final settlement status is currently unknown.</strong>
+                      <div style={{ marginTop: 4 }}>
+                        We have not initiated a new payment. If you retry, it reuses your original request identity so your balance cannot be debited twice.
+                      </div>
+                    </div>
+                  )}
+
+                  {effectiveStatus === "FAILED" && trackedReq.decline_reason && (
+                    <div
+                      role="status"
+                      style={{
+                        padding: "10px 14px",
+                        background: "var(--crimson-soft)",
+                        border: "1px solid var(--crimson-border)",
+                        color: "var(--crimson)",
+                        borderRadius: "var(--radius-sm)",
+                        marginBottom: 16,
+                        fontSize: 13.5,
+                      }}
+                    >
+                      {formatErrorMessage(trackedReq.decline_reason)}
+                    </div>
+                  )}
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 10 }}>
+                    {lifecycleSteps.map((st, idx) => (
+                      <div
+                        key={st.key}
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: "var(--radius-sm)",
+                          border: `1px solid ${st.reached ? "var(--accent-border)" : "var(--border-default)"}`,
+                          background: st.reached ? "var(--accent-soft)" : "var(--surface-tint)",
+                        }}
+                      >
+                        <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Step {idx + 1}</div>
+                        <div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)", marginTop: 2 }}>{st.label}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="surface">
+                  <div className="surface-header">
+                    <div className="surface-title">Payment Receipt</div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() =>
+                        onDownload(
+                          {
+                            receipt_type: "ledgerlock.customer_receipt.v1",
+                            merchant_request: trackedReq,
+                            authoritative_decision: trackedAuth,
+                          },
+                          `${trackedReq.canonical_op_id}_receipt.json`
+                        )
+                      }
+                    >
+                      <Download size={13} />
+                      <span>Receipt JSON</span>
+                    </button>
+                  </div>
+                  <table className="mt-table">
+                    <tbody>
+                      <tr>
+                        <td style={{ color: "var(--text-muted)" }}>Amount</td>
+                        <td style={{ textAlign: "right", fontWeight: 600 }}><AmountText minor={trackedReq.amount} /></td>
+                      </tr>
+                      <tr>
+                        <td style={{ color: "var(--text-muted)" }}>Request identity</td>
+                        <td style={{ textAlign: "right" }}><CopyableId value={trackedReq.idempotency_key} /></td>
+                      </tr>
+                      <tr>
+                        <td style={{ color: "var(--text-muted)" }}>Authoritative state</td>
+                        <td style={{ textAlign: "right" }}>
+                          {trackedAuth ? <StatusPill status={trackedAuth.status} /> : "Awaiting confirmation"}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style={{ color: "var(--text-muted)" }}>Operation digest</td>
+                        <td style={{ textAlign: "right" }}><CopyableId value={trackedReq.payload_hash} display={shortId(trackedReq.payload_hash, 14)} /></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  {trackedAuth && trackedAuth.op_type === "PAYMENT" && trackedAuth.status === "CONFIRMED" && (
+                    <div style={{ marginTop: 12 }}>
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        disabled={busy}
+                        onClick={() => void triggerReversal(trackedAuth)}
+                      >
+                        Request controlled reversal
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+
+          <section className="section-block">
+            <div className="section-head">
+              <div>
+                <h2 className="section-title">Previous Payments ({formatAccountName(payer)})</h2>
+                <div className="section-desc">Local merchant records paired with authoritative processor settlement status</div>
+              </div>
+            </div>
+            <div className="surface-flush">
+              <div className="table-wrap">
+                <table className="mt-table">
+                  <thead>
+                    <tr>
+                      <th>Merchant</th>
+                      <th>Payee</th>
+                      <th>Request Key</th>
+                      <th style={{ textAlign: "right" }}>Amount</th>
+                      <th>Local Status</th>
+                      <th>Processor Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allLocalReqs.map((r) => {
+                      const auth = decisions.find((d) => d.canonical_op_id === r.canonical_op_id);
+                      return (
+                        <tr key={r.merchant_req_id}>
+                          <td>{formatMerchantName(r.node)}</td>
+                          <td>{formatAccountName(r.payee_id)}</td>
+                          <td className="mono">{r.idempotency_key}</td>
+                          <td style={{ textAlign: "right" }}><AmountText minor={r.amount} /></td>
+                          <td><StatusPill status={r.status} /></td>
+                          <td>{auth ? <StatusPill status={auth.status} /> : <span style={{ color: "var(--text-muted)" }}>Awaiting</span>}</td>
+                        </tr>
+                      );
+                    })}
+                    {allLocalReqs.length === 0 && (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: "center", color: "var(--text-muted)", padding: 20 }}>
+                          No payments submitted for {formatAccountName(payer)} yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 }

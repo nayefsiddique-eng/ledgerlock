@@ -137,11 +137,14 @@ export default function App() {
           ) : mode === "CUSTOMER" ? (
             <CustomerPortal
               overview={overview}
+              topology={topology}
               decisions={decisions}
+              journalEntries={journalEntries}
               merchantRequests={merchantRequests}
               onSubmitPayment={(payload) =>
                 runAction(() => apiPost("/payments", payload), "Customer Payment")
               }
+              onRunAction={runAction}
               onDownload={downloadJson}
               busy={busy}
             />

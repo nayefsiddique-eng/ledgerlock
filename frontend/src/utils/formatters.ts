@@ -4,7 +4,7 @@
  */
 
 const ACCOUNT_NAMES: Record<string, string> = {
-  acc_alice: "Alice",
+  acc_alice: "Asha",
   acc_bob: "Bob",
   acc_carol: "Carol",
   acc_merch_a: "Merchant A",
