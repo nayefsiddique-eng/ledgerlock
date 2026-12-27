@@ -32,7 +32,7 @@ Across 5 paired seeds × 50 logical HTTP operations (250 ops per engine, 1,000 o
 - **LEDGERLOCK**: **250/250 completed (0 incomplete)**, **0 duplicate effects**, **0 lost accepted requests**, **0 unresolved pending ops** (5 intentional review cases), **18/18 partition requests recovered after heal** (0 authorized during partition), **0 balance discrepancies**, 0 conservation/negative violations. Avg recovery time: 0.3512 s. Acceptance p50/p95: 21.774 / 41.524 ms; Settlement p50/p95: 22.282 / 1088.170 ms; 29.88 completed ops/s.
 
 ### Randomized process-kill recovery stress
-Across 500 seeds, all 500 correctness-oracle evaluations passed, with 734 actual process kills (329 processor, 211 merchant A, 194 merchant B), followed by recovery. See evidence/torture_results.json. This is a finite synthetic experiment, not a universal correctness guarantee.
+Across 500 seeds, all 500 correctness-oracle evaluations passed, with 734 actual process kills (329 processor, 211 merchant A, 194 merchant B), followed by recovery. Executed via `python scripts/torture.py`; see `evidence/torture_results.json`. This is a finite synthetic experiment, not a universal correctness guarantee.
 
 ## 7. Security Model & Limitations
 - Localhost-only binding, thread-isolated SQLite WAL stores (`SQLiteStoreBase` + `write_tx`), parameterized SQL, strict Pydantic/protocol validation, separate `X-Operator-Token` and `X-Service-Token` credentials generated at runtime via `secrets.token_urlsafe(32)` (no hardcoded secrets), and callback payload-hash verification.
