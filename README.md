@@ -8,7 +8,10 @@
 
 INVENTRA 2026 · Problem Statement 02
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [Live walkthrough](#live-walkthrough) · [Benchmark](#measured-results) · [Submission](#submission-package)
+[![LedgerLock CI](https://github.com/nayefsiddique-eng/ledgerlock/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nayefsiddique-eng/ledgerlock/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+[Quick start](#quick-start) · [2-min walkthrough (MP4)](submission/LEDGERLOCK_Demo_Walkthrough.mp4) · [Architecture](#architecture) · [Live walkthrough](#live-walkthrough) · [Benchmark](#measured-results) · [Submission](#submission-package)
 
 </div>
 
@@ -286,11 +289,12 @@ The inspection story temporarily pauses background recovery to keep the divergen
 
 | Recorded check | Result |
 | --- | --- |
-| Backend regression suite | 26 passed (2 warnings reported in final run) |
+| Backend unit tests (clean-clone verification) | 21 passed (`pytest tests/unit -q`, 2 warnings) |
+| Backend full regression suite (historical) | 26 passed in [JUnit report](evidence/pytest_results_final.xml) (2 warnings) |
 | Browser interaction suite | 7 passed, including five consecutive lost-reply repetitions |
 | Deterministic multi-process demo | 9 phases passed in committed demo evidence |
 | Concurrent stress | 5 × 200 requests in the regression suite |
-| Randomized process-kill recovery | 500/500 seeds passed, 734 real process kills across three nodes ([raw evidence](evidence/torture_results.json)) |
+| Randomized process-kill recovery | 500/500 randomized test runs passed, 734 total process kills including 329 processor kills ([raw evidence](evidence/torture_results.json)) |
 | Docker Compose runtime | Verified in GitHub Actions CI (`ubuntu-latest`); unverified locally (Docker CLI not installed on Windows host) |
 
 The committed [JUnit report](evidence/pytest_results_final.xml) and [demo evidence](evidence/demo_evidence.json) record historical executions. The latest seven-browser-test result was reported during final local acceptance. These are not continuously running CI status indicators.
