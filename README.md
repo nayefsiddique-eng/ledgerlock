@@ -301,6 +301,7 @@ Stop the interactive stack before running the isolated demo or benchmark. From t
 python -m pytest tests -v
 python scripts/demo.py --seed 42 --start-cluster
 python benchmark/run_benchmark.py
+python scripts/torture.py
 ```
 
 For browser tests, start the local cluster and Vite on the configured test port, then run:
